@@ -185,8 +185,11 @@ final class WindowTests: XCTestCase {
             let areas = frames.map(count)
             XCTAssertTrue(zip(areas, areas.dropFirst()).allSatisfy { $0 < $1 }, "\(plant): \(areas)")
         }
+        if let path = ProcessInfo.processInfo.environment["GROWTH_CLASSIC_ANIMATION_PREVIEW"] {
+            try writeGrowthPreview(of: [.pothos, .cactus, .sunflower], to: URL(fileURLWithPath: path))
+        }
         if let path = ProcessInfo.processInfo.environment["GROWTH_ANIMATION_PREVIEW"] {
-            try writeGrowthPreview(to: URL(fileURLWithPath: path))
+            try writeGrowthPreview(of: [.strawberry, .fern, .pea, .tulip], to: URL(fileURLWithPath: path))
         }
         if let path = ProcessInfo.processInfo.environment["GROWTH_BOTANICAL_PREVIEW"] {
             let view = HStack(spacing: 4) {
@@ -202,8 +205,8 @@ final class WindowTests: XCTestCase {
     }
 
     @MainActor
-    private func writeGrowthPreview(to url: URL) throws {
-        let plants: [Species] = [.strawberry, .fern, .pea, .tulip]
+    private func writeGrowthPreview(of plants: [Species], to url: URL) throws {
+        let columnWidth = (732 - 4 * CGFloat(plants.count - 1)) / CGFloat(plants.count)
         let last = 48
         let gif = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, last+1, nil))
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
@@ -216,6 +219,7 @@ final class WindowTests: XCTestCase {
                                 .frame(width: 180, height: 198)
                             Text(plant.name).font(.system(size: 13, weight: .medium, design: .rounded))
                         }
+                        .frame(width: columnWidth)
                     }
                 }
                 .foregroundStyle(Color(red: 0.22, green: 0.27, blue: 0.22))
