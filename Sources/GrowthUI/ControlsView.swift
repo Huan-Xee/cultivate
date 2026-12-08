@@ -10,6 +10,8 @@ struct ControlsView: View {
     })
     @State private var showingPots = false
     @ObservedObject var model: GardenModel
+    let scaleSettings: PlantScaleSettings
+    let onScaleTracking: (Bool) -> Void
     @Environment(\.colorScheme) private var appearance
     private var accent: Color {
         appearance == .dark ? Color(red: 0.65, green: 0.81, blue: 0.65) : Color(red: 0.22, green: 0.40, blue: 0.29)
@@ -60,6 +62,7 @@ struct ControlsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Divider()
+            PlantScaleControl(settings: scaleSettings, onTracking: onScaleTracking).tint(accent)
             Picker("收藏", selection: $showingPots) {
                 Text("我的植物").tag(false)
                 Text("我的花盆").tag(true)
@@ -130,5 +133,51 @@ struct ControlsView: View {
                 }
             }
         }
+    }
+}
+
+private struct PlantScaleControl: View {
+    @ObservedObject var settings: PlantScaleSettings
+    let onTracking: (Bool) -> Void
+    @State private var draft: String?
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("画面缩放").font(.callout)
+            Slider(value: Binding(
+                get: { Double(settings.percent) },
+                set: { value in
+                    draft = nil
+                    settings.setPercent(Int(value.rounded()))
+                }
+            ), in: Double(PlantScaleSettings.range.lowerBound)...Double(PlantScaleSettings.range.upperBound),
+               onEditingChanged: onTracking)
+            .accessibilityLabel("画面缩放")
+            .accessibilityValue("\(settings.percent)%")
+            .accessibilityIdentifier("plantScaleSlider")
+            HStack(spacing: 2) {
+                TextField("缩放百分比", text: Binding(
+                    get: { draft ?? String(settings.percent) },
+                    set: { draft = $0 }
+                ))
+                .labelsHidden().multilineTextAlignment(.trailing).monospacedDigit()
+                .frame(width: 42)
+                .focused($editing)
+                .onSubmit { commit(); editing = false }
+                .onChange(of: editing) { _, focused in
+                    if !focused { commit() }
+                }
+                .accessibilityLabel("缩放百分比")
+                .accessibilityIdentifier("plantScaleField")
+                Text("%").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .help("可缩放至 \(PlantScaleSettings.range.lowerBound)%–\(PlantScaleSettings.range.upperBound)%")
+    }
+
+    private func commit() {
+        if let draft { settings.applyInput(draft) }
+        draft = nil
     }
 }

@@ -7,11 +7,12 @@ final class ControlsPanel: NSPanel {
     private let scroll = NSScrollView()
     private weak var plant: PlantSurface?
     private var monitors = [Any]()
+    private var sliderFrame: NSRect?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    init(model: GardenModel) {
+    init(model: GardenModel, scaleSettings: PlantScaleSettings) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         isReleasedWhenClosed = false
         isOpaque = false
@@ -35,7 +36,12 @@ final class ControlsPanel: NSPanel {
         scroll.scrollerStyle = .overlay
         material.addSubview(scroll)
         let resized: (NSSize) -> Void = { [weak self] in self?.position(contentSize: $0) }
-        let view = ControlsView(model: model).background {
+        let view = ControlsView(model: model, scaleSettings: scaleSettings, onScaleTracking: { [weak self] tracking in
+            guard let self else { return }
+            // The slider must stay under the pointer while the parent panel resizes.
+            self.sliderFrame = tracking ? self.frame : nil
+            if !tracking { self.reposition() }
+        }).background {
             GeometryReader { proxy in
                 Color.clear.onChange(of: proxy.size, initial: true) { _, size in resized(size) }
             }
@@ -70,6 +76,10 @@ final class ControlsPanel: NSPanel {
     private func position(contentSize: NSSize) {
         guard let plant, let owner = plant.window, let document = scroll.documentView,
               contentSize.width > 0, contentSize.height > 0 else { return }
+        if let sliderFrame {
+            if frame != sliderFrame { setFrame(sliderFrame, display: true) }
+            return
+        }
         let pot = owner.convertToScreen(plant.convert(plant.potBounds, to: nil))
         let center = NSPoint(x: pot.midX, y: pot.midY)
         let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? owner.screen
@@ -88,7 +98,25 @@ final class ControlsPanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) { dismiss() }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // This menu-bar app has no Edit menu to dispatch standard field shortcuts.
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let editor = firstResponder as? NSTextView, editor.isEditable {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "a": editor.selectAll(self)
+            case "c": editor.copy(self)
+            case "v": editor.paste(self)
+            case "x": editor.cut(self)
+            default: return super.performKeyEquivalent(with: event)
+            }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     func dismiss() {
+        makeFirstResponder(nil)
+        sliderFrame = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         plant = nil

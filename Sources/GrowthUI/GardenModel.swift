@@ -78,10 +78,46 @@ final class GardenModel: ObservableObject {
 }
 
 @MainActor
+final class PlantScaleSettings: ObservableObject {
+    static let range = 50...200
+    private static let key = "plantScalePercent"
+    @Published private(set) var percent: Int
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = defaults.object(forKey: Self.key) as? Int ?? 100
+        percent = Self.clamped(saved)
+    }
+
+    func setPercent(_ value: Int) {
+        let next = Self.clamped(value)
+        guard next != percent else { return }
+        percent = next
+        defaults.set(next, forKey: Self.key)
+    }
+
+    func applyInput(_ text: String) {
+        var input = text.folding(options: .widthInsensitive, locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if input.last == "%" { input.removeLast() }
+        if let value = Int(input.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            setPercent(value)
+        }
+    }
+
+    private static func clamped(_ value: Int) -> Int {
+        min(range.upperBound, max(range.lowerBound, value))
+    }
+}
+
+@MainActor
 final class DesktopPreferences {
     private let defaults: UserDefaults
+    let scaleSettings: PlantScaleSettings
     init(_ defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.scaleSettings = PlantScaleSettings(defaults: defaults)
         defaults.register(defaults: ["plantVisible": true, "plantPinned": true])
     }
     var visible: Bool {

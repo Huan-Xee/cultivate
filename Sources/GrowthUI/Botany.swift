@@ -108,14 +108,18 @@ struct BotanicalDrawing {
 struct PlantCanvas: View {
     let drawing: BotanicalDrawing
     var viewport = CGRect(origin: .zero, size: BotanicalDrawing.size)
+    // Rendering, pointer hit tests, and panel placement all use the same aspect-fit mapping.
+    static func transform(fitting size: CGSize, viewport: CGRect = CGRect(origin: .zero, size: BotanicalDrawing.size)) -> CGAffineTransform {
+        let scale = min(size.width / viewport.width, size.height / viewport.height)
+        return CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                 tx: (size.width - viewport.width * scale) / 2 - viewport.minX * scale,
+                                 ty: (size.height - viewport.height * scale) / 2 - viewport.minY * scale)
+    }
+
     var body: some View {
         Canvas { context, size in
-            let canvas = viewport.size
-            let scale = min(size.width/canvas.width, size.height/canvas.height)
             var ctx = context
-            ctx.translateBy(x: (size.width-canvas.width*scale)/2, y: (size.height-canvas.height*scale)/2)
-            ctx.scaleBy(x: scale, y: scale)
-            ctx.translateBy(x: -viewport.minX, y: -viewport.minY)
+            ctx.concatenate(Self.transform(fitting: size, viewport: viewport))
             drawing.draw(in: ctx)
         }
         .accessibilityHidden(true)
