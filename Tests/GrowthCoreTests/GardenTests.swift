@@ -1,0 +1,140 @@
+import XCTest
+@testable import GrowthCore
+
+final class GardenTests: XCTestCase {
+    func testFractionalSessionAndPauses() {
+        var clock = GardenClock()
+        XCTAssertEqual(clock.garden.unlocked, [.pothos])
+        clock.select(.sunflower)
+        clock.start(at: 10)
+        clock.advance(to: 10.25)
+        clock.pause(at: 10.5)
+        let half = clock.garden
+        clock.advance(to: 500)
+        XCTAssertEqual(clock.garden, half)
+        clock.resume(at: 1000)
+        clock.finish(at: 1000.125)
+        clock.finish(at: 2000)
+        XCTAssertEqual(clock.garden.history.count, 1)
+        XCTAssertEqual(clock.garden.history.first?.elapsed, 0.625)
+        XCTAssertEqual(clock.garden.growth[.pothos], 0.625)
+    }
+
+    func testSleepAndRepeatedNotifications() {
+        var clock = GardenClock()
+        clock.start(at: 1)
+        clock.sleep(at: 3)
+        clock.sleep(at: 4)
+        clock.wake(at: 500)
+        clock.wake(at: 501)
+        clock.pause(at: 503)
+        XCTAssertEqual(clock.garden.active?.elapsed, 5)
+        clock.sleep(at: 504)
+        clock.wake(at: 600)
+        XCTAssertFalse(clock.running)
+    }
+
+    func testSequentialMaturityAndBinding() {
+        var clock = GardenClock()
+        var t = 0.0
+        XCTAssertEqual(Species.allCases.map(GrowthConfig.cycle), [3600, 7200, 10800, 5400, 5400, 7200, 3600])
+        for species in Species.allCases {
+            clock.select(species)
+            XCTAssertEqual(clock.garden.progress(of: species), 0)
+            clock.start(at: t)
+            t += GrowthConfig.cycle(species)
+            clock.advance(to: t - 0.01)
+            XCTAssertFalse(clock.garden.collection.contains(species))
+            if let next = species.successor { XCTAssertFalse(clock.garden.unlocked.contains(next)) }
+            clock.pause(at: t)
+            XCTAssertEqual(clock.garden.progress(of: species), 1)
+            XCTAssertTrue(clock.garden.collection.contains(species))
+            if let next = species.successor {
+                XCTAssertTrue(clock.garden.unlocked.contains(next))
+                clock.select(next)
+                XCTAssertEqual(clock.garden.progress(of: next), 0)
+            }
+            if species == .pothos { XCTAssertFalse(clock.garden.unlocked.contains(.sunflower)) }
+            XCTAssertEqual(clock.garden.selected, species)
+            clock.resume(at: t+2)
+            clock.select(.pothos)
+            XCTAssertEqual(clock.garden.active?.plant, species)
+            clock.finish(at: t+3)
+            XCTAssertEqual(clock.garden.history.last?.plant, species)
+            XCTAssertEqual(clock.garden.history.last?.elapsed, GrowthConfig.cycle(species)+1)
+            t += 20
+        }
+        clock.select(.pothos)
+        XCTAssertEqual(clock.garden.progress(of: .pothos), 1)
+        XCTAssertEqual(clock.garden.collection, Set(Species.allCases))
+    }
+
+    func testCollectedSunflowerUnlocksOnlyStrawberryOnUpgrade() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        try file.save(Garden())
+        let old = #"{"version":1,"selected":"sunflower","unlocked":["pothos","cactus","sunflower"],"collection":["pothos","cactus","sunflower"],"growth":["pothos",3600,"cactus",7200,"sunflower",10801],"history":[]}"#
+        try Data(old.utf8).write(to: file.url)
+        let garden = try file.load()
+        XCTAssertEqual(garden.selected, .sunflower)
+        XCTAssertEqual(garden.unlocked, [.pothos, .cactus, .sunflower, .strawberry])
+        XCTAssertEqual(garden.progress(of: .strawberry), 0)
+        XCTAssertEqual(garden.collection, [.pothos, .cactus, .sunflower])
+        XCTAssertEqual(garden.growth[.sunflower], 10801)
+        try file.save(garden)
+        XCTAssertEqual(try file.load(), garden)
+    }
+
+    func testLoadRecognizesMaturityUnderShorterCycle() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        try file.save(Garden())
+        let oldSave = #"{"version":1,"selected":"pothos","unlocked":["pothos"],"collection":[],"growth":["pothos",3600.25],"history":[]}"#
+        try Data(oldSave.utf8).write(to: file.url)
+        let garden = try file.load()
+        XCTAssertEqual(garden.growth[.pothos], 3600.25)
+        XCTAssertEqual(garden.collection, [.pothos])
+        XCTAssertEqual(garden.unlocked, [.pothos, .cactus])
+        XCTAssertEqual(garden.progress(of: .cactus), 0)
+        XCTAssertNil(garden.active)
+    }
+
+    func testRestoringCheckpointNeverStartsClock() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        var clock = GardenClock(try file.load())
+        clock.start(at: 0)
+        clock.advance(to: 480.25)
+        XCTAssertEqual(clock.garden.progress(of: .pothos), 480.25 / 3600, accuracy: 1e-9)
+        try file.save(clock.garden)
+        var restored = GardenClock(try file.load())
+        XCTAssertFalse(restored.running)
+        restored.advance(to: 86400)
+        XCTAssertEqual(restored.garden, clock.garden)
+        restored.resume(at: 86400)
+        restored.finish(at: 86410)
+        try file.save(restored.garden)
+        XCTAssertEqual(try file.load().history.first?.elapsed, 490.25)
+    }
+
+    #if DEBUG
+    func testAccelerationChangesGrowthCreditOnly() {
+        var clock = GardenClock()
+        clock.start(at: 0)
+        clock.toggleAcceleration(at: 2)
+        clock.toggleAcceleration(at: 12)
+        clock.finish(at: 13)
+        XCTAssertEqual(clock.garden.history[0].elapsed, 13)
+        XCTAssertEqual(clock.garden.growth[.pothos], 3 + 10*GrowthConfig.acceleratedRate)
+    }
+    #endif
+
+    func testCountUpFormatting() {
+        XCTAssertEqual(clockText(0), "00:00")
+        XCTAssertEqual(clockText(59.9999), "00:59")
+        XCTAssertEqual(clockText(3600), "01:00:00")
+    }
+}

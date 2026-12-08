@@ -1,0 +1,94 @@
+import SwiftUI
+import GrowthCore
+
+struct ControlsView: View {
+    private static let specimens = Dictionary(uniqueKeysWithValues: Species.allCases.map {
+        ($0, BotanicalDrawing($0, progress: 1))
+    })
+    @ObservedObject var model: GardenModel
+    @Environment(\.colorScheme) private var appearance
+    private var accent: Color {
+        appearance == .dark ? Color(red: 0.65, green: 0.81, blue: 0.65) : Color(red: 0.22, green: 0.40, blue: 0.29)
+    }
+
+    var body: some View {
+        let garden = model.garden
+        let current = garden.selected
+        let progress = garden.progress(of: current)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(current.name).font(.system(size: 24, weight: .medium, design: .serif))
+                Spacer()
+                Text(garden.collection.contains(current) ? "已收藏" : (progress == 0 ? "种子" : "生长中"))
+                    .font(.callout).foregroundStyle(accent)
+            }
+            VStack(spacing: 6) {
+                ProgressView(value: progress).tint(accent)
+                HStack {
+                    Text("成熟度")
+                    Spacer()
+                    Text("\(Int(progress*100))%").monospacedDigit()
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack(alignment: .firstTextBaseline) {
+                Text(clockText(garden.active?.elapsed ?? 0))
+                    .font(.system(size: 33, weight: .regular, design: .rounded)).monospacedDigit()
+                    .accessibilityLabel("本次计时 " + clockText(garden.active?.elapsed ?? 0))
+                Spacer()
+                Text(garden.active == nil ? "待开始" : (model.clock.running ? "计时中" : "已暂停"))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button(action: model.primary) {
+                    Label(model.primaryTitle, systemImage: model.clock.running ? "pause.fill" : "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(Color(red: 0.29, green: 0.46, blue: 0.34))
+                if garden.active != nil {
+                    Button("结束", action: model.finish).buttonStyle(.bordered)
+                }
+            }
+            .controlSize(.large)
+            if garden.active == nil, let previous = garden.history.last {
+                Text("上次 · \(previous.plant.name)  \(previous.elapsed < 1 ? "不足 1 秒" : clockText(previous.elapsed))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack {
+                Text("我的植物").font(.headline)
+                Spacer()
+                Text("\(garden.collection.count) / \(Species.allCases.count) 已收藏").font(.caption).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
+                ForEach(Species.allCases) { plant in
+                    let unlocked = garden.unlocked.contains(plant)
+                    let selected = current == plant
+                    Button { model.select(plant) } label: {
+                        VStack(spacing: 4) {
+                            PlantCanvas(drawing: Self.specimens[plant]!)
+                                .frame(width: 42, height: 46)
+                                .saturation(unlocked ? 1 : 0.8).opacity(unlocked ? 1 : 0.72)
+                            HStack(spacing: 3) {
+                                if !unlocked { Image(systemName: "lock.fill").font(.system(size: 9)) }
+                                Text(plant.name).font(.caption)
+                            }
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(accent.opacity(selected ? 0.11 : 0.035)))
+                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(accent.opacity(selected ? 0.5 : 0.13)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!unlocked || garden.active != nil)
+                    .help(unlocked ? (garden.active == nil ? "摆放" + plant.name : "结束本次计时后可换盆")
+                          : "养成熟" + (plant.predecessor?.name ?? "") + "后解锁")
+                }
+            }
+            if garden.active != nil { Text("结束本次计时后可换盆").font(.caption).foregroundStyle(.secondary) }
+            if let error = model.storageMessage { Text(error).font(.caption).foregroundStyle(.red) }
+        }
+        .padding(20).frame(width: 284).fixedSize(horizontal: true, vertical: true)
+    }
+}
