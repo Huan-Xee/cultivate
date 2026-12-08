@@ -1,0 +1,17 @@
+{
+  "fill": { "solid": "srgb:0.035,0.155,0.155,1.0" },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Sprout.png",
+          "name": "Sprout",
+          "position": { "scale": 1.12, "translation-in-points": [0, 0] }
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0 },
+      "translucency": { "enabled": false, "value": 0 }
+    }
+  ],
+  "supported-platforms": { "squares": "shared" }
+}

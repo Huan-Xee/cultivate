@@ -5,10 +5,11 @@
     <key>CFBundleIdentifier</key><string>local.shengzhang.Growth</string>
     <key>CFBundleName</key><string>生长</string>
     <key>CFBundleDisplayName</key><string>生长</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.0.1</string>
+    <key>CFBundleVersion</key><string>2</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
