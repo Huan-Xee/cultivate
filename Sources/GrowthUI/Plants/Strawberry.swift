@@ -1,0 +1,66 @@
+import SwiftUI
+
+private extension PixelStamp {
+    static let upright = Self([
+        ".....1.....", "....131....", "...13431...", "..1234331..", "...234431..",
+        ".123434331.", "..23434331.", "12343434331", ".123434331.", ".123343321.",
+        "..1234321..", "...12321...", "....131....", ".....1....."
+    ])
+    static let side = Self([
+        ".111.......", ".34311.....", "12343311...", ".23344331..", ".123443311.",
+        "..12344331.", "..123343321", "...12233321", ".....122321", ".......1221", ".........11"
+    ])
+    static let bloom = Self([
+        "....111....", "...13331...", ".11.2332.1.", "13312331331", "13334433331",
+        ".233454332.", "..1234321..", "..1331331..", "..131.131..", "...1...1..."
+    ])
+    static let berry = Self([
+        "...77..77...", "..78877887..", ".1778888771.", "123377733321", "134643353321",
+        "134433333321", "123435335321", ".1333333321.", ".1235335321.", "..12333321..",
+        "...1235321..", "....12321...", ".....121....", "......1....."
+    ])
+}
+
+private let foliage: [UInt32] = [0x264838, 0x477548, 0x72A44B, 0xA4C968]
+private let whiteBloom: [UInt32] = [0x708766, 0xD9CCAB, 0xFFFADE, 0xF8C757, 0xDB973B]
+private let greenBerry: [UInt32] = [0x547345, 0x8CA45D, 0xBDD284, 0xDFE49C, 0xF1E7AC, 0xF5EBBA, 0x30593E, 0x628C46]
+private let redBerry: [UInt32] = [0x80343B, 0xB93942, 0xE95750, 0xFF8B6D, 0xFFCE81, 0xFFB89B, 0x30593E, 0x628C46]
+
+extension BotanicalDrawing {
+    mutating func strawberry(_ p: Double) {
+        let root = pt(120, 199)
+        let leaves = [(pt(112,141), pt(110,100), 0.00, 3.35),
+                      (pt(106,156), pt(68,131), 0.10, 2.55),
+                      (pt(139,142), pt(164,116), 0.17, 2.65)]
+        for (bend, tip, delay, maxCell) in leaves {
+            let t = min(1, max(0, (p-delay)/0.65))
+            steppedStem(root, bend, tip, t)
+            let end = point(root, bend, tip, t)
+            let g = maxCell * ease(p, delay+0.04, delay+0.62)
+            stamp(.upright, at: end, cell: CGSize(width: g, height: g), anchor: pt(0.5,1), palette: foliage)
+            for side in [-1.0, 1.0] {
+                stamp(.side, at: end, cell: CGSize(width: g*side, height: g*0.85),
+                      anchor: pt(1,1), palette: foliage)
+            }
+        }
+        for (i, tip) in [pt(75,152), pt(165,146)].enumerated() {
+            let delay = Double(i)*0.08
+            let t = ease(p, 0.23+delay, 0.72+delay)
+            let bend = pt(i == 0 ? 80 : 161, 102)
+            steppedStem(root, bend, tip, t)
+            let end = point(root,bend,tip,t)
+            let bloom = 2.0*ease(p, 0.31+delay, 0.50+delay)*(1-ease(p, 0.50+delay, 0.65+delay))
+            stamp(.bloom, at: end, cell: CGSize(width: bloom, height: bloom), anchor: pt(0.5,0.45), palette: whiteBloom)
+            let fruit = (i == 0 ? 3.1 : 2.56) * ease(p, 0.45+delay, 0.91+delay)
+            let cell = CGSize(width: fruit, height: fruit)
+            stamp(.berry, at: end, cell: cell, anchor: pt(0.5,0.07), palette: greenBerry)
+            stamp(.berry, at: end, cell: cell, anchor: pt(0.5,0.07), palette: redBerry,
+                  bottomFraction: ease(p, 0.68+delay, 0.92+delay))
+        }
+        let t = ease(p, 0.4, 0.9), tip = pt(140, 83), bend = pt(139, 133)
+        steppedStem(root,bend,tip,t)
+        let flower = 2.2 * ease(p, 0.53, 1)
+        stamp(.bloom, at: point(root,bend,tip,t), cell: CGSize(width: flower,height: flower),
+              anchor: pt(0.5,0.5), palette: whiteBloom)
+    }
+}

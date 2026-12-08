@@ -132,6 +132,55 @@ final class GardenTests: XCTestCase {
     }
     #endif
 
+    func testPlantersUseLifetimeFocusAcrossCheckpointsAndSessions() throws {
+        var clock = GardenClock()
+        clock.selectPlanter(.moon)
+        XCTAssertEqual(clock.garden.planter, .terracotta)
+        clock.start(at: 0)
+        #if DEBUG
+        clock.toggleAcceleration(at: 0)
+        #endif
+        clock.sleep(at: 1799.5)
+        XCTAssertFalse(clock.canUse(.porcelain))
+        clock.wake(at: 9000)
+        clock.pause(at: 9000.5)
+        XCTAssertTrue(clock.canUse(.porcelain))
+        XCTAssertFalse(clock.canUse(.moon))
+        XCTAssertEqual(clock.garden.planter, .terracotta)
+        let progress = clock.garden.growth
+        clock.selectPlanter(.porcelain)
+        XCTAssertEqual(clock.garden.growth, progress)
+        XCTAssertEqual(clock.garden.active?.plant, .pothos)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        try file.save(clock.garden)
+        clock = GardenClock(try file.load())
+        XCTAssertFalse(clock.running)
+        XCTAssertEqual(clock.garden.planter, .porcelain)
+        XCTAssertEqual(clock.focusSeconds, 1800)
+        clock.finish(at: 20000)
+        clock.start(at: 30000)
+        clock.advance(to: 35399.75)
+        XCTAssertFalse(clock.canUse(.moon))
+        clock.advance(to: 35400)
+        XCTAssertEqual(clock.garden.planter, .porcelain)
+        clock.selectPlanter(.moon)
+        XCTAssertTrue(clock.running)
+        XCTAssertEqual(clock.garden.planter, .moon)
+        XCTAssertEqual(clock.focusSeconds, 7200)
+        clock.finish(at: 35400)
+        try file.save(clock.garden)
+        XCTAssertEqual(GardenClock(try file.load()).focusSeconds, 7200)
+        // Older files had the same session history but no cosmetic selection.
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? [String: Any])
+        legacy.removeValue(forKey: "selectedPlanter")
+        try JSONSerialization.data(withJSONObject: legacy).write(to: file.url)
+        let upgraded = GardenClock(try file.load())
+        XCTAssertTrue(upgraded.canUse(.moon))
+        XCTAssertEqual(upgraded.garden.planter, .terracotta)
+    }
+
     func testCountUpFormatting() {
         XCTAssertEqual(clockText(0), "00:00")
         XCTAssertEqual(clockText(59.9999), "00:59")

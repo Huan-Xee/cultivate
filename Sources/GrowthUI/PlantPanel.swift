@@ -79,13 +79,15 @@ final class PlantPanel: NSObject, NSWindowDelegate {
     private var lastPointer: NSPoint?
     private var drawnSpecies: Species
     private var drawnProgress: Double
+    private var drawnPlanter: Planter
 
     init(model: GardenModel, preferences: DesktopPreferences) {
         controls = ControlsPanel(model: model)
         self.preferences = preferences
         drawnSpecies = model.garden.selected
         drawnProgress = model.garden.progress(of: drawnSpecies)
-        surface = PlantSurface(drawing: BotanicalDrawing(drawnSpecies, progress: drawnProgress))
+        drawnPlanter = model.garden.planter
+        surface = PlantSurface(drawing: BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter))
         panel = FloatingPanel(contentRect: surface.bounds, styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
         super.init()
@@ -112,10 +114,13 @@ final class PlantPanel: NSObject, NSWindowDelegate {
 
     private func updateDrawing(_ garden: Garden) {
         let progress = garden.progress(of: garden.selected)
-        guard progress != drawnProgress || drawnSpecies != garden.selected else { return }
+        let changedPot = drawnPlanter != garden.planter
+        guard progress != drawnProgress || drawnSpecies != garden.selected || changedPot else { return }
         drawnProgress = progress
         drawnSpecies = garden.selected
-        surface.update(BotanicalDrawing(drawnSpecies, progress: drawnProgress))
+        drawnPlanter = garden.planter
+        surface.update(BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter))
+        if changedPot { controls.reposition() }
         refreshHitTesting()
     }
 

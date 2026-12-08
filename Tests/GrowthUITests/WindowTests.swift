@@ -163,6 +163,42 @@ final class WindowTests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchPotInRunningFloatingPanel() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["GROWTH_WINDOW_TESTS"] == "1", "Requires a Mac desktop")
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let name = "GrowthPlanterTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        var fixture = GardenClock()
+        fixture.start(at: 0)
+        fixture.finish(at: 7200)
+        try file.save(fixture.garden)
+        let model = GardenModel(file: file)
+        let plant = PlantPanel(model: model, preferences: DesktopPreferences(defaults))
+        defer { plant.shutdown(); model.shutdown() }
+        plant.toggleControls()
+        model.primary()
+        let session = try XCTUnwrap(model.garden.active?.id)
+        let origin = plant.panel.frame.origin
+        for pot in [Planter.porcelain, .moon, .terracotta] {
+            model.selectPlanter(pot)
+            try await Task.sleep(nanoseconds: 120_000_000)
+            XCTAssertTrue(model.clock.running)
+            XCTAssertEqual(model.garden.active?.id, session)
+            XCTAssertEqual(try file.load().planter, pot)
+            XCTAssertEqual(plant.surface.ink(at: CGPoint(x: 64, y: 220)), pot == .porcelain)
+            XCTAssertEqual(plant.panel.frame.origin, origin)
+            let bounds = plant.panel.convertToScreen(plant.surface.convert(plant.surface.potBounds, to: nil))
+            XCTAssertEqual(plant.controls.frame.minY, bounds.minY, accuracy: 0.5)
+        }
+    }
+
+    @MainActor
     func testContinuousPlantRasters() async throws {
         func raster(_ species: Species, _ progress: Double) throws -> NSBitmapImageRep {
             let view = PlantCanvas(drawing: BotanicalDrawing(species, progress: progress))
@@ -185,45 +221,63 @@ final class WindowTests: XCTestCase {
             let areas = frames.map(count)
             XCTAssertTrue(zip(areas, areas.dropFirst()).allSatisfy { $0 < $1 }, "\(plant): \(areas)")
         }
-        if let path = ProcessInfo.processInfo.environment["GROWTH_CLASSIC_ANIMATION_PREVIEW"] {
-            try writeGrowthPreview(of: [.pothos, .cactus, .sunflower], to: URL(fileURLWithPath: path))
-        }
-        if let path = ProcessInfo.processInfo.environment["GROWTH_ANIMATION_PREVIEW"] {
-            try writeGrowthPreview(of: [.strawberry, .fern, .pea, .tulip], to: URL(fileURLWithPath: path))
-        }
-        if let path = ProcessInfo.processInfo.environment["GROWTH_BOTANICAL_PREVIEW"] {
-            let view = HStack(spacing: 4) {
-                ForEach(Species.allCases) { species in
-                    PlantCanvas(drawing: BotanicalDrawing(species, progress: 1)).frame(width: 200, height: 220)
-                }
+    }
+
+    @MainActor
+    func testInterchangeablePixelLayers() throws {
+        let viewport = BotanicalDrawing.planterViewport
+        let plantViewport = CGRect(x: 0, y: 0, width: 240, height: 204)
+        let export = ProcessInfo.processInfo.environment["GROWTH_PIXEL_EXPORT"].map { URL(fileURLWithPath: $0) }
+        if let export {
+            for folder in ["plants", "planters", "growth"] {
+                try FileManager.default.createDirectory(at: export.appendingPathComponent(folder), withIntermediateDirectories: true)
             }
+        }
+        func render(_ drawing: BotanicalDrawing, in rect: CGRect) throws -> NSBitmapImageRep {
+            let view = PlantCanvas(drawing: drawing, viewport: rect).frame(width: rect.width, height: rect.height)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 2
-            let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
-            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            return NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        }
+        func save(_ image: NSBitmapImageRep, _ url: URL) throws {
+            try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: url)
+        }
+        for pot in Planter.allCases {
+            let drawing = BotanicalDrawing(potOnly: pot)
+            let potBitmap = try render(drawing, in: viewport)
+            XCTAssertEqual(potBitmap.colorAt(x: 1, y: 1)?.alphaComponent, 0)
+            XCTAssertTrue(drawing.onPot(CGPoint(x: 120, y: 230)))
+            XCTAssertEqual(drawing.potBounds.maxY, 251)
+            for plant in Species.allCases {
+                let planted = BotanicalDrawing(plant, progress: 0.6, planter: pot)
+                XCTAssertEqual(drawing.potBounds, planted.potBounds)
+                XCTAssertTrue(planted.onPot(CGPoint(x: 120, y: 230)))
+                XCTAssertFalse(planted.contains(CGPoint(x: 4, y: 4)))
+            }
+            if let export { try save(potBitmap, export.appendingPathComponent("planters/\(pot.rawValue).png")) }
+        }
+        for species in Species.allCases {
+            let drawing = BotanicalDrawing(plantOnly: species, progress: 1)
+            XCTAssertFalse(drawing.contains(CGPoint(x: 120, y: 230)))
+            let bitmap = try render(drawing, in: plantViewport)
+            XCTAssertEqual(bitmap.colorAt(x: 0, y: 0)?.alphaComponent, 0)
+            if let export {
+                try save(bitmap, export.appendingPathComponent("plants/\(species.rawValue).png"))
+                try writeGrowthPreview(of: species, to: export.appendingPathComponent("growth/\(species.rawValue).gif"))
+            }
         }
     }
 
     @MainActor
-    private func writeGrowthPreview(of plants: [Species], to url: URL) throws {
-        let columnWidth = (732 - 4 * CGFloat(plants.count - 1)) / CGFloat(plants.count)
+    private func writeGrowthPreview(of plant: Species, to url: URL) throws {
         let last = 48
         let gif = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, last+1, nil))
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
         for i in 0...last {
             try autoreleasepool {
-                let view = HStack(spacing: 4) {
-                    ForEach(plants) { plant in
-                        VStack(spacing: 4) {
-                            PlantCanvas(drawing: BotanicalDrawing(plant, progress: Double(i)/Double(last)))
-                                .frame(width: 180, height: 198)
-                            Text(plant.name).font(.system(size: 13, weight: .medium, design: .rounded))
-                        }
-                        .frame(width: columnWidth)
-                    }
-                }
-                .foregroundStyle(Color(red: 0.22, green: 0.27, blue: 0.22))
-                .padding(12).background(Color(red: 0.97, green: 0.96, blue: 0.93))
+                let view = PlantCanvas(drawing: BotanicalDrawing(plant, progress: Double(i)/Double(last)))
+                    .frame(width: 240, height: 264)
+                    .background(Color(red: 0.97, green: 0.96, blue: 0.93))
                 let image = try XCTUnwrap(ImageRenderer(content: view).cgImage)
                 let delay = i == last ? 2.2 : (i == 0 ? 0.6 : 0.095)
                 let properties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]]

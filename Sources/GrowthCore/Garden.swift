@@ -22,6 +22,25 @@ public enum Species: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+public enum Planter: String, Codable, CaseIterable, Identifiable {
+    case terracotta, porcelain, moon
+    public var id: Self { self }
+    public var name: String {
+        switch self {
+        case .terracotta: return "赤陶芽纹盆"
+        case .porcelain: return "青花莲纹盂"
+        case .moon: return "月夜星足盆"
+        }
+    }
+    public var unlockMinutes: Int {
+        switch self {
+        case .terracotta: return 0
+        case .porcelain: return 30
+        case .moon: return 120
+        }
+    }
+}
+
 public enum GrowthConfig {
     public static func cycle(_ species: Species) -> TimeInterval {
         switch species {
@@ -55,6 +74,9 @@ public struct Garden: Codable, Equatable {
     public fileprivate(set) var growth: [Species: TimeInterval] = [:]
     public fileprivate(set) var active: Session?
     public fileprivate(set) var history: [Session] = []
+    // Version 1 saves made before interchangeable pots have no selection.
+    fileprivate var selectedPlanter: Planter?
+    public var planter: Planter { selectedPlanter ?? .terracotta }
 
     public init() {}
 
@@ -79,12 +101,26 @@ public struct GardenClock {
     public private(set) var garden: Garden
     private var anchor: TimeInterval?
     private var resumeOnWake = false
+    private var finishedSeconds: TimeInterval
     #if DEBUG
     public private(set) var accelerated = false
     #endif
 
-    public init(_ garden: Garden = Garden()) { self.garden = garden }
+    public init(_ garden: Garden = Garden()) {
+        self.garden = garden
+        finishedSeconds = garden.history.reduce(0) { $0 + $1.elapsed }
+    }
     public var running: Bool { anchor != nil }
+    public var focusSeconds: TimeInterval { finishedSeconds + (garden.active?.elapsed ?? 0) }
+
+    public func canUse(_ planter: Planter) -> Bool {
+        focusSeconds >= Double(planter.unlockMinutes * 60)
+    }
+
+    public mutating func selectPlanter(_ planter: Planter) {
+        guard canUse(planter) else { return }
+        garden.selectedPlanter = planter
+    }
 
     public mutating func select(_ plant: Species) {
         guard garden.active == nil, garden.unlocked.contains(plant) else { return }
@@ -126,6 +162,7 @@ public struct GardenClock {
         guard var completed = garden.active else { return }
         completed.finished = date
         garden.history.append(completed)
+        finishedSeconds += completed.elapsed
         garden.active = nil
     }
 

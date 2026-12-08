@@ -14,6 +14,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     private var endAction: NSMenuItem!
     private var showAction: NSMenuItem!
     private var pinAction: NSMenuItem!
+    private var planterItems = [Planter: NSMenuItem]()
     private var plantItems = [Species: NSMenuItem]()
     #if DEBUG
     private var speedAction: NSMenuItem!
@@ -60,6 +61,17 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
             item.representedObject = species.rawValue
             plantItems[species] = item
         }
+        let pots = NSMenu()
+        pots.autoenablesItems = false
+        pots.delegate = self
+        let shelf = add("我的花盆", to: menu, action: nil)
+        shelf.submenu = pots
+        shelf.isEnabled = true
+        for pot in Planter.allCases {
+            let item = add(pot.name, to: pots, action: #selector(selectPlanter(_:)))
+            item.representedObject = pot.rawValue
+            planterItems[pot] = item
+        }
         showAction = add("", to: menu, action: #selector(visibility))
         pinAction = add("窗口置顶", to: menu, action: #selector(pin))
         #if DEBUG
@@ -85,6 +97,12 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
             item.isEnabled = available && garden.active == nil
             item.state = species == garden.selected ? .on : .off
         }
+        for (pot, item) in planterItems {
+            let available = model.clock.canUse(pot)
+            item.title = pot.name + (available ? "" : " · 累计 \(pot.unlockMinutes) 分钟")
+            item.isEnabled = available
+            item.state = pot == garden.planter ? .on : .off
+        }
         showAction.title = preferences.visible ? "隐藏植物" : "显示植物"
         pinAction.state = preferences.pinned ? .on : .off
         #if DEBUG
@@ -105,6 +123,9 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     @objc private func finish() { model.finish() }
     @objc private func selectPlant(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String, let species = Species(rawValue: id) { model.select(species) }
+    }
+    @objc private func selectPlanter(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String, let pot = Planter(rawValue: id) { model.selectPlanter(pot) }
     }
     @objc private func visibility() { plant.toggleVisibility() }
     @objc private func pin() { preferences.pinned.toggle(); plant.applyLevel() }

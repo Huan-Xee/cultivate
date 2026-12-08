@@ -1,0 +1,61 @@
+import SwiftUI
+
+private let leaflet = PixelStamp([
+    ".....11111", "...1134431", "..13344331", ".134433321", "1344333321",
+    "133333321.", "133333221.", "12332211..", "122211....", "111......."
+])
+private let tendril = PixelStamp([
+    "....1111.", "...133331", "..1311131", "..131.131", "..1313311",
+    "..131111.", "..131....", ".131.....", ".131.....", "131......", "11......."
+])
+private let pod = PixelStamp([
+    "....111..", "...13431.", "...12221.", "..1233321", "..1234321", ".12344321",
+    ".12333321", "123433321", "123443321", "12333321.", "12343321.", ".123321..",
+    ".123321..", "..1221...", "..121....", "...1....."
+])
+private let splitPod = PixelStamp([
+    "......111...", ".....13431..", "....123321..", "...12555221.",
+    "...15665521.", "..125655521.", "..125555221.", ".1225552221.",
+    ".1256655211.", "1256665521..", "1255555521..", "1225552221..",
+    ".125555221..", ".15665521...", ".12565521...", "..1255221...",
+    "..123321....", "...1221.....", "...121......", "....1......."
+])
+private let blossom = PixelStamp([
+    "...11111....", ".113444311..", "13344444331.", "134444443331",
+    "134334433321", ".12333333221", "..122553221.", "....122211..", ".....11....."
+])
+
+extension BotanicalDrawing {
+    mutating func pea(_ p: Double) {
+        let base = pt(120,199), bend = pt(86,123), tip = pt(144,53)
+        let reach = min(1,p/0.84)
+        steppedStem(base,bend,tip,reach)
+        let leaves: [UInt32] = [0x385C43,0x609253,0x89B565,0xBCD580]
+        for (node,side,size) in [(0.13,-1.0,2.8),(0.31,1.0,3.6),(0.50,-1.0,2.8),(0.72,1.0,2.6)] {
+            let g = ease(p,node*0.84,min(1,node*0.84+0.26))
+            stamp(leaflet, at: point(base,bend,tip,node), cell: CGSize(width:size*g*side,height:size*g*0.82),
+                  anchor: pt(0.05,0.96), palette: leaves)
+        }
+        let coil = 2.15*ease(p,0.35,0.94)
+        stamp(tendril, at: point(base,bend,tip,reach),cell: CGSize(width:coil,height:coil),
+              anchor: pt(0.08,1),palette: leaves)
+        for (index,node) in [0.44,0.65].enumerated() {
+            let side = index == 0 ? -1.0 : 1.0
+            let joint = point(base,bend,tip,node)
+            let arch = pt(joint.x+side*34,joint.y-29), end = pt(joint.x+side*44,joint.y-4)
+            let branch = ease(p,node*0.84,node*0.84+0.24)
+            steppedStem(joint,arch,end,branch)
+            let g = ease(p,0.47+0.11*Double(index),0.96)
+            let swell = ease(p,0.59+0.1*Double(index),1)
+            let inks: [UInt32] = index == 0 ? [0x42683F,0x679550,0x98BE62,0xDFE893,0xB5D473,0xE0EF9F] : [0x537742,0x88A955,0xB1CA68,0xCFDD80]
+            stamp(index == 0 ? splitPod : pod, at: point(joint,arch,end,branch),
+                  cell: CGSize(width: -side*(1.6+1.3*swell)*g,height:(index == 0 ? 2.55 : 3.1)*g),
+                  anchor: pt(0.65,0.02),palette: inks)
+        }
+        let g = ease(p,0.54,0.96), joint = point(base,bend,tip,0.80)
+        let flower = pt(joint.x-18*g,joint.y-9*g)
+        steppedStem(joint,pt(joint.x-10*g,flower.y),flower,g)
+        stamp(blossom, at: flower,cell: CGSize(width:2.4*g,height:2.4*g),
+              anchor: pt(0.58,0.95),palette: [0x697454,0xC4B999,0xE9DDBF,0xFFFADE,0xEBBF68])
+    }
+}

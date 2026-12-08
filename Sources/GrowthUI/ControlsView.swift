@@ -5,6 +5,10 @@ struct ControlsView: View {
     private static let specimens = Dictionary(uniqueKeysWithValues: Species.allCases.map {
         ($0, BotanicalDrawing($0, progress: 1))
     })
+    private static let planters = Dictionary(uniqueKeysWithValues: Planter.allCases.map {
+        ($0, BotanicalDrawing(potOnly: $0))
+    })
+    @State private var showingPots = false
     @ObservedObject var model: GardenModel
     @Environment(\.colorScheme) private var appearance
     private var accent: Color {
@@ -56,39 +60,75 @@ struct ControlsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Divider()
-            HStack {
-                Text("我的植物").font(.headline)
-                Spacer()
+            Picker("收藏", selection: $showingPots) {
+                Text("我的植物").tag(false)
+                Text("我的花盆").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            if showingPots {
+                planterShelf
+            } else {
                 Text("\(garden.collection.count) / \(Species.allCases.count) 已收藏").font(.caption).foregroundStyle(.secondary)
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
-                ForEach(Species.allCases) { plant in
-                    let unlocked = garden.unlocked.contains(plant)
-                    let selected = current == plant
-                    Button { model.select(plant) } label: {
-                        VStack(spacing: 4) {
-                            PlantCanvas(drawing: Self.specimens[plant]!)
-                                .frame(width: 42, height: 46)
-                                .saturation(unlocked ? 1 : 0.8).opacity(unlocked ? 1 : 0.72)
-                            HStack(spacing: 3) {
-                                if !unlocked { Image(systemName: "lock.fill").font(.system(size: 9)) }
-                                Text(plant.name).font(.caption)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
+                    ForEach(Species.allCases) { plant in
+                        let unlocked = garden.unlocked.contains(plant)
+                        let selected = current == plant
+                        Button { model.select(plant) } label: {
+                            VStack(spacing: 4) {
+                                PlantCanvas(drawing: Self.specimens[plant]!)
+                                    .frame(width: 42, height: 46)
+                                    .saturation(unlocked ? 1 : 0.8).opacity(unlocked ? 1 : 0.72)
+                                HStack(spacing: 3) {
+                                    if !unlocked { Image(systemName: "lock.fill").font(.system(size: 9)) }
+                                    Text(plant.name).font(.caption)
+                                }
                             }
+                            .frame(maxWidth: .infinity).padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 9).fill(accent.opacity(selected ? 0.11 : 0.035)))
+                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(accent.opacity(selected ? 0.5 : 0.13)))
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity).padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 9).fill(accent.opacity(selected ? 0.11 : 0.035)))
-                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(accent.opacity(selected ? 0.5 : 0.13)))
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .disabled(!unlocked || garden.active != nil)
+                        .help(unlocked ? (garden.active == nil ? "摆放" + plant.name : "结束本次计时后可换植物")
+                              : "养成熟" + (plant.predecessor?.name ?? "") + "后解锁")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!unlocked || garden.active != nil)
-                    .help(unlocked ? (garden.active == nil ? "摆放" + plant.name : "结束本次计时后可换盆")
-                          : "养成熟" + (plant.predecessor?.name ?? "") + "后解锁")
                 }
+                if garden.active != nil { Text("结束本次计时后可换植物").font(.caption).foregroundStyle(.secondary) }
             }
-            if garden.active != nil { Text("结束本次计时后可换盆").font(.caption).foregroundStyle(.secondary) }
             if let error = model.storageMessage { Text(error).font(.caption).foregroundStyle(.red) }
         }
         .padding(20).frame(width: 284).fixedSize(horizontal: true, vertical: true)
+    }
+
+    private var planterShelf: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("累计专注 " + clockText(model.clock.focusSeconds))
+                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            HStack(spacing: 7) {
+                ForEach(Planter.allCases) { pot in
+                    let available = model.clock.canUse(pot)
+                    let selected = model.garden.planter == pot
+                    Button { model.selectPlanter(pot) } label: {
+                        VStack(spacing: 4) {
+                            PlantCanvas(drawing: Self.planters[pot]!, viewport: BotanicalDrawing.planterViewport)
+                                .frame(width: 56, height: 32)
+                            Text(pot.name).font(.caption)
+                            if available {
+                                Text(selected ? "使用中" : "可使用").font(.caption2)
+                            } else {
+                                Label("\(pot.unlockMinutes) 分钟", systemImage: "lock.fill").font(.caption2)
+                            }
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(accent.opacity(selected ? 0.12 : 0.04)))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(accent.opacity(selected ? 0.5 : 0.13)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(!available)
+                    .help(available ? "使用" + pot.name : "累计专注 \(pot.unlockMinutes) 分钟后解锁")
+                }
+            }
+        }
     }
 }

@@ -64,6 +64,7 @@ final class GardenModel: ObservableObject {
     }
     func finish() { clock.finish(at: now); save(); drive() }
     func select(_ plant: Species) { clock.select(plant); save() }
+    func selectPlanter(_ planter: Planter) { clock.selectPlanter(planter); save() }
     func sleep() { clock.sleep(at: now); save(); drive() }
     func wake() { clock.wake(at: now); drive() }
     func shutdown() { clock.pause(at: now); save(); drive() }
