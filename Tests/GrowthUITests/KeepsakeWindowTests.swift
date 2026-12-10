@@ -38,15 +38,10 @@ final class KeepsakeWindowTests: XCTestCase {
         func clickInCollection(_ text: String, column: Int = 0) async throws {
             if !shelf.isVisible { plant.toggleControls() }
             try await Task.sleep(nanoseconds: 180_000_000)
-            let points = try await Self.locations(of: text, in: shelf)
+            let points = try await shelf.textLocations(text)
             if text == "纪念卡" { XCTAssertEqual(points.count, 2, "Only mature plants offer a card") }
             let location = try XCTUnwrap(points.dropFirst(column).first)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: shelf.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                shelf.sendEvent(event)
-            }
+            try shelf.clickTestPoint(location)
             try await Task.sleep(nanoseconds: 150_000_000)
         }
 
@@ -132,12 +127,25 @@ final class KeepsakeWindowTests: XCTestCase {
         XCTAssertEqual(saved.keepsake(for: .pothos), view.rootView.keepsake)
     }
 
+}
+
+@MainActor
+extension NSWindow {
+    func clickTestPoint(_ point: CGPoint) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            sendEvent(event)
+        }
+    }
+
     // Read only this test process's panel. No system-wide accessibility or input privileges are needed.
     @available(macOS 14.4, *)
-    @MainActor private static func locations(of text: String, in window: NSWindow) async throws -> [CGPoint] {
+    func textLocations(_ text: String) async throws -> [CGPoint] {
         let windows = try await SCShareableContent.currentProcess.windows
-        let target = try XCTUnwrap(windows.first { $0.windowID == window.windowNumber })
-        let size = window.frame.size
+        let target = try XCTUnwrap(windows.first { $0.windowID == self.windowNumber })
+        let size = frame.size
         let config = SCStreamConfiguration()
         config.width = 2 * Int(size.width)
         config.height = 2 * Int(size.height)

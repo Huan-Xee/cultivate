@@ -138,7 +138,7 @@ struct ControlsView: View {
     }
 
     private var planterShelf: some View {
-        HStack(spacing: 7) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
             ForEach(Planter.allCases) { pot in
                 let available = model.clock.canUse(pot)
                 let selected = model.garden.planter == pot

@@ -164,6 +164,7 @@ final class WindowTests: XCTestCase {
 
     @MainActor
     func testSwitchPotInRunningFloatingPanel() async throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("Window capture requires macOS 14.4") }
         try XCTSkipUnless(ProcessInfo.processInfo.environment["GROWTH_WINDOW_TESTS"] == "1", "Requires a Mac desktop")
         NSApplication.shared.setActivationPolicy(.accessory)
         let name = "GrowthPlanterTests." + UUID().uuidString
@@ -176,7 +177,8 @@ final class WindowTests: XCTestCase {
         let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
         var fixture = GardenClock()
         fixture.start(at: 0)
-        fixture.finish(at: 7200)
+        let lastUnlock = try XCTUnwrap(Planter.allCases.map(\.unlockMinutes).max())
+        fixture.finish(at: Double(lastUnlock * 60))
         try file.save(fixture.garden)
         let model = GardenModel(file: file)
         let plant = PlantPanel(model: model, preferences: DesktopPreferences(defaults))
@@ -185,13 +187,21 @@ final class WindowTests: XCTestCase {
         model.primary()
         let session = try XCTUnwrap(model.garden.active?.id)
         let origin = plant.panel.frame.origin
-        for pot in [Planter.porcelain, .moon, .terracotta] {
-            model.selectPlanter(pot)
+        let shelf = plant.controls
+        try await Task.sleep(for: .milliseconds(200))
+        let tabs = try await shelf.textLocations("我的花盆")
+        try shelf.clickTestPoint(XCTUnwrap(tabs.first))
+        try await Task.sleep(for: .milliseconds(200))
+        for pot in Array(Planter.allCases.dropFirst()) + [.terracotta] {
+            let name = String(pot.name.prefix(2))
+            let buttons = try await shelf.textLocations(name)
+            try shelf.clickTestPoint(XCTUnwrap(buttons.first, "Visible tile for " + pot.name))
             try await Task.sleep(nanoseconds: 120_000_000)
             XCTAssertTrue(model.clock.running)
             XCTAssertEqual(model.garden.active?.id, session)
             XCTAssertEqual(try file.load().planter, pot)
-            XCTAssertEqual(plant.surface.ink(at: CGPoint(x: 64, y: 220)), pot == .porcelain)
+            let edge = CGPoint(x: 64, y: 220)
+            XCTAssertEqual(plant.surface.ink(at: edge), BotanicalDrawing(potOnly: pot).onPot(edge))
             XCTAssertEqual(plant.panel.frame.origin, origin)
             let bounds = plant.panel.convertToScreen(plant.surface.convert(plant.surface.potBounds, to: nil))
             XCTAssertEqual(plant.controls.frame.minY, bounds.minY, accuracy: 0.5)
@@ -270,6 +280,11 @@ final class WindowTests: XCTestCase {
                 try save(bitmap, export.appendingPathComponent("plants/\(species.rawValue).png"))
                 try writeGrowthPreview(of: species, to: export.appendingPathComponent("growth/\(species.rawValue).gif"))
             }
+        }
+        if let export {
+            let fern = BotanicalDrawing(.fern, progress: 1, planter: .horizon)
+            let preview = try render(fern, in: CGRect(origin: .zero, size: BotanicalDrawing.size))
+            try save(preview, export.appendingPathComponent("horizon-fern.png"))
         }
     }
 

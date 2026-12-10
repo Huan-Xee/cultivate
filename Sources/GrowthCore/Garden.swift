@@ -23,13 +23,18 @@ public enum Species: String, Codable, CaseIterable, Identifiable {
 }
 
 public enum Planter: String, Codable, CaseIterable, Identifiable {
-    case terracotta, porcelain, moon
+    case terracotta, porcelain, moon, willow, koi, lantern, aurora, horizon
     public var id: Self { self }
     public var name: String {
         switch self {
         case .terracotta: return "赤陶芽纹盆"
         case .porcelain: return "青花莲纹盂"
         case .moon: return "月夜星足盆"
+        case .willow: return "麦穗藤编篮"
+        case .koi: return "锦鲤青池钵"
+        case .lantern: return "琥珀铜灯盆"
+        case .aurora: return "极光切晶盆"
+        case .horizon: return "事件视界盆"
         }
     }
     public var unlockMinutes: Int {
@@ -37,6 +42,11 @@ public enum Planter: String, Codable, CaseIterable, Identifiable {
         case .terracotta: return 0
         case .porcelain: return 30
         case .moon: return 120
+        case .willow: return 240
+        case .koi: return 360
+        case .lantern: return 600
+        case .aurora: return 900
+        case .horizon: return 1440
         }
     }
     fileprivate var unlockSeconds: TimeInterval { TimeInterval(unlockMinutes * 60) }

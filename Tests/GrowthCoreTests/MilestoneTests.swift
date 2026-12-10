@@ -28,7 +28,7 @@ final class MilestoneTests: XCTestCase {
         ])
         XCTAssertEqual(clock.finish(at: 7201), [])
         clock.start(at: 8000)
-        XCTAssertEqual(clock.advance(to: 15_200), [])
+        XCTAssertEqual(clock.advance(to: 15_200), [.planterUnlocked(.willow)])
         XCTAssertEqual(clock.finish(at: 15_201), [])
 
         var time = 20_000.0
@@ -38,6 +38,12 @@ final class MilestoneTests: XCTestCase {
             time += GrowthConfig.cycle(plant)
             var expected: [GardenMilestone] = [.plantMatured(plant)]
             if let successor = plant.successor { expected.append(.seedUnlocked(successor)) }
+            switch plant {
+            case .cactus: expected.append(.planterUnlocked(.koi))
+            case .strawberry: expected.append(.planterUnlocked(.lantern))
+            case .tulip: expected.append(.planterUnlocked(.aurora))
+            default: break
+            }
             XCTAssertEqual(clock.finish(at: time), expected)
         }
     }

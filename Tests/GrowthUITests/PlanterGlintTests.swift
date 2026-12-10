@@ -11,7 +11,7 @@ final class PlanterGlintTests: XCTestCase {
             hover.updatePointer(overPot: overPot, planter: .terracotta, at: 0, reduceMotion: false)
             XCTAssertNil(hover.progress(at: 0))
         }
-        for planter in [Planter.porcelain, .moon] {
+        for planter in Planter.allCases where planter != .terracotta {
             hover.reset(overPot: false)
             hover.updatePointer(overPot: true, planter: planter, at: 10, reduceMotion: false)
             XCTAssertEqual(hover.progress(at: 10), 0)
@@ -33,8 +33,11 @@ final class PlanterGlintTests: XCTestCase {
 
     func testResetAndReduceMotionCancelWithoutReplayingUnderThePointer() {
         var hover = PlanterHover()
-        hover.updatePointer(overPot: true, planter: .moon, at: 1, reduceMotion: true)
-        XCTAssertNil(hover.progress(at: 1))
+        for planter in Planter.allCases {
+            hover.reset(overPot: false)
+            hover.updatePointer(overPot: true, planter: planter, at: 1, reduceMotion: true)
+            XCTAssertNil(hover.progress(at: 1), planter.name)
+        }
         hover.updatePointer(overPot: false, planter: .moon, at: 2, reduceMotion: false)
         hover.updatePointer(overPot: true, planter: .moon, at: 3, reduceMotion: false)
         XCTAssertNotNil(hover.progress(at: 3))
@@ -79,7 +82,7 @@ final class PlanterGlintTests: XCTestCase {
         let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
         var fixture = GardenClock()
         fixture.start(at: 0)
-        fixture.finish(at: 7200)
+        fixture.finish(at: Double(Planter.horizon.unlockMinutes * 60))
         fixture.selectPlanter(.moon)
         try file.save(fixture.garden)
         let model = GardenModel(file: file)
@@ -97,8 +100,9 @@ final class PlanterGlintTests: XCTestCase {
             XCTAssertEqual(CGWarpMouseCursorPosition(CGPoint(x: screen.x, y: desktopTop - screen.y)), .success)
         }
 
-        for _ in 0..<2 {
+        for planter in [Planter.moon, .horizon, .horizon] {
             jump(to: CGPoint(x: 10, y: 10))
+            model.selectPlanter(planter)
             try await Task.sleep(for: .milliseconds(160))
             XCTAssertTrue(plant.panel.ignoresMouseEvents)
             XCTAssertNil(canvas.rootView.glint)
@@ -112,8 +116,8 @@ final class PlanterGlintTests: XCTestCase {
                     break
                 }
             }
-            XCTAssertEqual(visibleFrame?.planter, .moon)
-            try await Task.sleep(for: .seconds(PlanterHover.duration(for: .moon) + 0.2))
+            XCTAssertEqual(visibleFrame?.planter, planter)
+            try await Task.sleep(for: .seconds(PlanterHover.duration(for: planter) + 0.2))
             XCTAssertNil(canvas.rootView.glint)
         }
     }
@@ -153,8 +157,26 @@ final class PlanterGlintTests: XCTestCase {
                 }
             }
             if planter != .terracotta {
-                XCTAssertNotEqual(patterns.first, patterns.last)
+                XCTAssertFalse(patterns.first == patterns.last, "Expected light to travel across \(planter.name)")
                 peakAreas[planter] = patterns.map(\.count).max()
+            }
+            if planter == .horizon {
+                // The back passage is hidden by the core. The front passage crosses it.
+                let core = CGRect(x: 115, y: 219, width: 10, height: 13)
+                let foot = CGRect(x: 101, y: 248, width: 38, height: 3)
+                func changed(_ rect: CGRect, at time: Double) throws -> Bool {
+                    let frame = try render(time)
+                    for y in Int(rect.minY)..<Int(rect.maxY) {
+                        for x in Int(rect.minX)..<Int(rect.maxX) {
+                            if frame.colorAt(x: x, y: y) != original.colorAt(x: x, y: y) { return true }
+                        }
+                    }
+                    return false
+                }
+                XCTAssertFalse(try changed(core, at: 0.33))
+                XCTAssertTrue(try changed(core, at: 0.64))
+                XCTAssertFalse(try changed(foot, at: 0.33))
+                XCTAssertTrue(try changed(foot, at: 0.84))
             }
         }
         XCTAssertGreaterThan(try XCTUnwrap(peakAreas[.moon]), try XCTUnwrap(peakAreas[.porcelain]))

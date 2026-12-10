@@ -62,6 +62,11 @@ struct BotanicalDrawing {
         case .terracotta: rim = 0x7B4A39
         case .porcelain: rim = 0x365B82
         case .moon: rim = 0x564765
+        case .willow: rim = 0x805738
+        case .koi: rim = 0x396A6A
+        case .lantern: rim = 0x694B42
+        case .aurora: rim = 0x616287
+        case .horizon: rim = 0x514E78
         }
         blocks([(78,191,84,3),(72,194,96,12),(69,197,102,6)], rim)
         blocks([(81,194,78,3),(75,197,90,6),(81,203,78,3)], 0x614936)
@@ -73,6 +78,11 @@ struct BotanicalDrawing {
         case .terracotta: terracottaBody()
         case .porcelain: porcelainBody()
         case .moon: moonBody()
+        case .willow: willowBody()
+        case .koi: koiBody()
+        case .lantern: lanternBody()
+        case .aurora: auroraBody()
+        case .horizon: horizonBody()
         }
     }
 

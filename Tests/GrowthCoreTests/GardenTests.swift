@@ -186,4 +186,42 @@ final class GardenTests: XCTestCase {
         XCTAssertEqual(clockText(59.9999), "00:59")
         XCTAssertEqual(clockText(3600), "01:00:00")
     }
+
+    func testNewPlantersUseLegacyFocusAndPersistWithoutChangingTheSession() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        let legacy = #"""
+        {"version":1,"selected":"pothos","selectedPlanter":"moon","unlocked":["pothos","cactus"],
+         "collection":["pothos"],"growth":["pothos",14400],"history":[
+           {"id":"4E347180-5CEB-4DF6-B783-5BB9F43C9A9C","plant":"pothos","elapsed":14400,"started":0,"finished":14400}
+         ]}
+        """#
+        try Data(legacy.utf8).write(to: file.url)
+        var clock = GardenClock(try file.load())
+        XCTAssertEqual(Planter.allCases.map(\.unlockMinutes), [0, 30, 120, 240, 360, 600, 900, 1440])
+        XCTAssertEqual(Planter.allCases.filter(clock.canUse), [.terracotta, .porcelain, .moon, .willow])
+        XCTAssertEqual(clock.garden.planter, .moon)
+        clock.selectPlanter(.willow)
+        try file.save(clock.garden)
+        XCTAssertEqual(try file.load().planter, .willow)
+
+        clock.start(at: 14_400)
+        let session = try XCTUnwrap(clock.garden.active?.id)
+        for pot in [Planter.koi, .lantern, .aurora, .horizon] {
+            let threshold = Double(pot.unlockMinutes * 60)
+            XCTAssertEqual(clock.advance(to: threshold - 0.25), [])
+            clock.selectPlanter(pot)
+            XCTAssertNotEqual(clock.garden.planter, pot)
+            XCTAssertEqual(clock.advance(to: threshold), [.planterUnlocked(pot)])
+            clock.selectPlanter(pot)
+            try file.save(clock.garden)
+            let restored = GardenClock(try file.load())
+            XCTAssertEqual(restored.garden.planter, pot)
+            XCTAssertEqual(restored.garden.active?.id, session)
+            XCTAssertFalse(restored.running)
+            XCTAssertEqual(clock.advance(to: threshold + 0.25), [])
+        }
+    }
 }

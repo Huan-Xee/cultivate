@@ -18,6 +18,11 @@ struct PlanterHover {
         case .terracotta: return 0
         case .porcelain: return 0.70
         case .moon: return 1.05
+        case .willow: return 1.10
+        case .koi: return 1.18
+        case .lantern: return 1.25
+        case .aurora: return 1.35
+        case .horizon: return 1.80
         }
     }
 
