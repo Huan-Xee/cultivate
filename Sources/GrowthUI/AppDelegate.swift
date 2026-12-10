@@ -1,14 +1,21 @@
 import AppKit
+import Combine
 import GrowthCore
 
 @MainActor
 public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var model: GardenModel!
+    private let notifications = GardenNotifications()
+    private let updates = AppUpdates()
     private let preferences = DesktopPreferences()
     private var plant: PlantPanel!
     private var status: NSStatusItem!
     private let menu = NSMenu()
+    private var settingsWindow: AppSettingsWindow?
+    private var updateAction: NSMenuItem!
+    private var updateIndicator: AnyCancellable?
     private var heading: NSMenuItem!
+    private var totalFocus: NSMenuItem!
     private var storageError: NSMenuItem!
     private var timerAction: NSMenuItem!
     private var endAction: NSMenuItem!
@@ -16,6 +23,9 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     private var pinAction: NSMenuItem!
     private var planterItems = [Planter: NSMenuItem]()
     private var plantItems = [Species: NSMenuItem]()
+    private var keepsakeItems = [Species: NSMenuItem]()
+    private var keepsakeEntry: NSMenuItem!
+    private var replantAction: NSMenuItem!
     #if DEBUG
     private var speedAction: NSMenuItem!
     #endif
@@ -28,11 +38,18 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         let folder = "Growth"
         #endif
         model = GardenModel(file: GardenFile(url: support.appendingPathComponent(folder).appendingPathComponent("garden.json")))
+        model.onTimerStarted = { [weak notifications] in notifications?.requestPermissionIfNeeded() }
+        model.onMilestones = { [weak notifications] in notifications?.receive($0) }
         plant = PlantPanel(model: model, preferences: preferences)
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        status.button?.image = NSImage(systemSymbolName: "leaf.fill", accessibilityDescription: "生长")
-        status.button?.toolTip = "生长"
-        status.button?.setAccessibilityLabel("生长")
+        updateIndicator = updates.$availableVersion.sink { [weak self] version in
+            guard let button = self?.status.button else { return }
+            let label = version.map { "生长 · v" + $0 + " 可更新" } ?? "生长"
+            button.image = NSImage(systemSymbolName: version == nil ? "leaf.fill" : "arrow.down.circle.fill",
+                                   accessibilityDescription: label)
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+        }
         buildMenu()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -43,10 +60,12 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         workspace.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        updates.start()
     }
 
     private func buildMenu() {
         heading = add("", to: menu, action: nil)
+        totalFocus = add("", to: menu, action: nil)
         storageError = add("", to: menu, action: nil)
         timerAction = add("", to: menu, action: #selector(primary))
         endAction = add("结束计时", to: menu, action: #selector(finish))
@@ -55,11 +74,24 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         collection.isEnabled = true
         let choices = NSMenu()
         choices.autoenablesItems = false
+        choices.delegate = self
         collection.submenu = choices
         for species in Species.allCases {
             let item = add(species.name, to: choices, action: #selector(selectPlant(_:)))
             item.representedObject = species.rawValue
             plantItems[species] = item
+        }
+        choices.addItem(.separator())
+        replantAction = add("再种一盆", to: choices, action: #selector(replant))
+        keepsakeEntry = add("纪念卡", to: choices, action: nil)
+        let keepsakeMenu = NSMenu()
+        keepsakeMenu.autoenablesItems = false
+        keepsakeMenu.delegate = self
+        keepsakeEntry.submenu = keepsakeMenu
+        for species in Species.allCases {
+            let item = add(species.name, to: keepsakeMenu, action: #selector(showKeepsake(_:)))
+            item.representedObject = species.rawValue
+            keepsakeItems[species] = item
         }
         let pots = NSMenu()
         pots.autoenablesItems = false
@@ -79,13 +111,23 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         speedAction = add("加速生长 ×\(Int(GrowthConfig.acceleratedRate))", to: menu, action: #selector(accelerate))
         #endif
         menu.addItem(.separator())
+        add("设置…", to: menu, action: #selector(showSettings)).keyEquivalent = ","
+        updateAction = add("检查更新…", to: menu, action: #selector(checkForUpdates))
         add("退出生长", to: menu, action: #selector(quit)).keyEquivalent = "q"
         menuNeedsUpdate(menu)
     }
 
     public func menuNeedsUpdate(_ menu: NSMenu) {
         let garden = model.garden
+        updateAction.title = updates.availableVersion.map { "更新到 v" + $0 + "…" } ?? "检查更新…"
+        updateAction.isEnabled = updates.isAvailable && !updates.isChecking
+        keepsakeEntry.isEnabled = !garden.collection.isEmpty
+        replantAction.title = "再种一盆" + garden.selected.name
+        replantAction.isHidden = garden.progress(of: garden.selected) < 1
+        replantAction.isEnabled = garden.canReplant(garden.selected)
+        for (species, item) in keepsakeItems { item.isHidden = !garden.collection.contains(species) }
         heading.title = "生长 · " + garden.selected.name
+        totalFocus.title = "累计专注 " + clockText(model.clock.focusSeconds)
         storageError.title = model.storageMessage ?? ""
         storageError.isHidden = model.storageMessage == nil
         let suffix = garden.active.map { "  " + clockText($0.elapsed) } ?? ""
@@ -120,6 +162,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     @objc private func primary() { model.primary() }
+    @objc private func replant() { model.replant() }
     @objc private func finish() { model.finish() }
     @objc private func selectPlant(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String, let species = Species(rawValue: id) { model.select(species) }
@@ -127,13 +170,27 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     @objc private func selectPlanter(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String, let pot = Planter(rawValue: id) { model.selectPlanter(pot) }
     }
+    @objc private func showKeepsake(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let species = Species(rawValue: id) else { return }
+        plant.controls.dismiss()
+        plant.keepsakes.show(species)
+    }
     @objc private func visibility() { plant.toggleVisibility() }
+    @objc private func showSettings() {
+        if settingsWindow == nil {
+            settingsWindow = AppSettingsWindow(notifications: notifications, display: preferences.progressDisplay, updates: updates)
+        }
+        notifications.refreshPermission()
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
     @objc private func pin() { preferences.pinned.toggle(); plant.applyLevel() }
+    @objc private func checkForUpdates() { updates.checkManually() }
     #if DEBUG
     @objc private func accelerate() { model.accelerate() }
     #endif
-    @objc private func willSleep() { model.sleep() }
-    @objc private func didWake() { model.wake(); plant.refreshHitTesting() }
+    @objc private func willSleep() { plant.stopPointerTracking(); model.sleep() }
+    @objc private func didWake() { model.wake(); plant.resumePointerTracking() }
     @objc private func displaysChanged() { plant.restorePosition(); plant.refreshHitTesting() }
     @objc private func quit() { NSApp.terminate(nil) }
 

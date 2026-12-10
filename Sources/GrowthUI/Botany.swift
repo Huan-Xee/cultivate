@@ -38,6 +38,7 @@ struct BotanicalDrawing {
 
     init(potOnly planter: Planter) {
         soil(planter)
+        foliage = marks.count..<marks.count
         body(planter)
     }
 
@@ -95,6 +96,14 @@ struct BotanicalDrawing {
         marks.indices.reversed().contains { !foliage.contains($0) && marks[$0].path.contains(point) }
     }
 
+    func onGlazedPot(_ point: CGPoint) -> Bool {
+        guard Self.planterViewport.contains(point),
+              let top = marks.indices.reversed().first(where: { marks[$0].path.contains(point) }) else { return false }
+        // The first soil mark is the raised lip. The exposed earth and any
+        // foliage over it do not reflect a glaze glint.
+        return top >= foliage.upperBound || (top == 0 && foliage.lowerBound > 0)
+    }
+
     mutating func fill(_ path: Path, _ color: UInt32) {
         marks.append(Mark(path: path, color: ink(color)))
     }
@@ -108,6 +117,7 @@ struct BotanicalDrawing {
 struct PlantCanvas: View {
     let drawing: BotanicalDrawing
     var viewport = CGRect(origin: .zero, size: BotanicalDrawing.size)
+    var glint: PlanterGlintFrame?
     // Rendering, pointer hit tests, and panel placement all use the same aspect-fit mapping.
     static func transform(fitting size: CGSize, viewport: CGRect = CGRect(origin: .zero, size: BotanicalDrawing.size)) -> CGAffineTransform {
         let scale = min(size.width / viewport.width, size.height / viewport.height)
@@ -121,6 +131,7 @@ struct PlantCanvas: View {
             var ctx = context
             ctx.concatenate(Self.transform(fitting: size, viewport: viewport))
             drawing.draw(in: ctx)
+            if let glint { PlanterGlint.draw(glint.planter, progress: glint.progress, in: ctx) }
         }
         .accessibilityHidden(true)
     }

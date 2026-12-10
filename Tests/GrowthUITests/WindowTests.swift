@@ -229,7 +229,7 @@ final class WindowTests: XCTestCase {
         let plantViewport = CGRect(x: 0, y: 0, width: 240, height: 204)
         let export = ProcessInfo.processInfo.environment["GROWTH_PIXEL_EXPORT"].map { URL(fileURLWithPath: $0) }
         if let export {
-            for folder in ["plants", "planters", "growth"] {
+            for folder in ["plants", "planters", "growth", "glints"] {
                 try FileManager.default.createDirectory(at: export.appendingPathComponent(folder), withIntermediateDirectories: true)
             }
         }
@@ -254,7 +254,12 @@ final class WindowTests: XCTestCase {
                 XCTAssertTrue(planted.onPot(CGPoint(x: 120, y: 230)))
                 XCTAssertFalse(planted.contains(CGPoint(x: 4, y: 4)))
             }
-            if let export { try save(potBitmap, export.appendingPathComponent("planters/\(pot.rawValue).png")) }
+            if let export {
+                try save(potBitmap, export.appendingPathComponent("planters/\(pot.rawValue).png"))
+                if PlanterHover.duration(for: pot) > 0 {
+                    try writeGlintPreview(of: pot, to: export.appendingPathComponent("glints/\(pot.rawValue).gif"))
+                }
+            }
         }
         for species in Species.allCases {
             let drawing = BotanicalDrawing(plantOnly: species, progress: 1)
@@ -266,6 +271,29 @@ final class WindowTests: XCTestCase {
                 try writeGrowthPreview(of: species, to: export.appendingPathComponent("growth/\(species.rawValue).gif"))
             }
         }
+    }
+
+    @MainActor
+    private func writeGlintPreview(of pot: Planter, to url: URL) throws {
+        let duration = PlanterHover.duration(for: pot)
+        let steps = Int(ceil(duration * 25))
+        let viewport = BotanicalDrawing.planterViewport
+        let drawing = BotanicalDrawing(potOnly: pot)
+        let gif = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, steps + 1, nil))
+        for i in 0...steps {
+            try autoreleasepool {
+                let glint = PlanterGlintFrame(planter: pot, progress: Double(i) / Double(steps))
+                let view = PlantCanvas(drawing: drawing, viewport: viewport, glint: glint)
+                    .frame(width: viewport.width, height: viewport.height)
+                    .background(Color(red: 0.97, green: 0.96, blue: 0.93))
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.cgImage)
+                let delay = i == 0 ? 0.45 : duration / Double(steps)
+                CGImageDestinationAddImage(gif, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary)
+            }
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(gif))
     }
 
     @MainActor

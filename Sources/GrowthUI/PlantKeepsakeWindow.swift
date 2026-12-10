@@ -1,0 +1,80 @@
+import AppKit
+import Combine
+import GrowthCore
+import SwiftUI
+
+@MainActor
+final class PlantKeepsakeWindowController: NSObject, NSWindowDelegate {
+    private let model: GardenModel
+    private(set) var window: NSWindow?
+    private var observation: AnyCancellable?
+
+    init(model: GardenModel) { self.model = model }
+
+    func show(_ species: Species) {
+        guard let card = model.garden.keepsake(for: species) else { return }
+        let window = self.window ?? makeWindow()
+        let close: () -> Void = { [weak window] in window?.close() }
+        let host = NSHostingView(rootView: PlantKeepsakeCard(keepsake: card, onClose: close))
+        host.sizingOptions = []
+        window.contentView = host
+        (window as? KeepsakeWindow)?.keepOnDesktop()
+        observation = model.$clock.compactMap { $0.garden.keepsake(for: species) }
+            .removeDuplicates().dropFirst()
+            .sink { [weak host] record in host?.rootView = PlantKeepsakeCard(keepsake: record, onClose: close) }
+        window.title = species.name + " · 纪念卡"
+        window.setAccessibilityTitle(window.title)
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeWindow() -> NSWindow {
+        let panel = KeepsakeWindow(contentRect: NSRect(origin: .zero, size: PlantKeepsakeCard.size),
+                                   styleMask: [.borderless, .closable], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.center()
+        NotificationCenter.default.addObserver(self, selector: #selector(desktopChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        self.window = panel
+        return panel
+    }
+
+    func windowWillClose(_ notification: Notification) { observation = nil }
+
+    @objc private func desktopChanged() { (window as? KeepsakeWindow)?.keepOnDesktop() }
+}
+
+final class KeepsakeWindow: NSPanel {
+    func keepOnDesktop(pointer: CGPoint? = nil, grab: CGPoint? = nil) {
+        let screens = NSScreen.screens
+        let index = PlantWindowPlacement.screenIndex(for: frame, pointer: pointer, screens: screens.map(\.frame))
+        guard let desktop = (index.map { screens[$0] } ?? NSScreen.main)?.visibleFrame else { return }
+        let fitted = PlantWindowPlacement.fittedSize(PlantKeepsakeCard.size, in: desktop)
+        let origin: CGPoint
+        if let pointer, let grab {
+            origin = CGPoint(x: pointer.x - grab.x * fitted.width, y: pointer.y - grab.y * fitted.height)
+        } else {
+            origin = CGPoint(x: frame.midX - fitted.width / 2, y: frame.midY - fitted.height / 2)
+        }
+        let target = PlantWindowPlacement.clamped(CGRect(origin: origin, size: fitted), to: desktop)
+        if frame != target { setFrame(target, display: true) }
+    }
+    override var canBecomeKey: Bool { true }
+    override func performClose(_ sender: Any?) { close() }
+    override func cancelOperation(_ sender: Any?) { close() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           event.charactersIgnoringModifiers == "w" {
+            close()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}

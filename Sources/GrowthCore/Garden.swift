@@ -39,6 +39,13 @@ public enum Planter: String, Codable, CaseIterable, Identifiable {
         case .moon: return 120
         }
     }
+    fileprivate var unlockSeconds: TimeInterval { TimeInterval(unlockMinutes * 60) }
+}
+
+public enum GardenMilestone: Equatable {
+    case plantMatured(Species)
+    case seedUnlocked(Species)
+    case planterUnlocked(Planter)
 }
 
 public enum GrowthConfig {
@@ -66,6 +73,22 @@ public struct Session: Codable, Equatable, Identifiable {
     public fileprivate(set) var finished: Date?
 }
 
+public struct PlantKeepsake: Equatable {
+    public let species: Species
+    public let firstPlantedAt: Date?
+    public let maturedAt: Date?
+    public let growthCount: Int
+}
+
+private struct KeepsakeRecord: Codable, Equatable {
+    let firstPlantedAt: Date?
+    let maturedAt: Date?
+    // An old collection entry certifies one maturity even without a session history.
+    var growthCount: Int?
+    // Snapshot of lifetime growth at an explicit replant; nil after the seed matures.
+    var growthAtReplanting: TimeInterval?
+}
+
 public struct Garden: Codable, Equatable {
     public private(set) var version = 1
     public fileprivate(set) var selected = Species.pothos
@@ -76,22 +99,79 @@ public struct Garden: Codable, Equatable {
     public fileprivate(set) var history: [Session] = []
     // Version 1 saves made before interchangeable pots have no selection.
     fileprivate var selectedPlanter: Planter?
+    private var keepsakeDates: [Species: KeepsakeRecord]?
     public var planter: Planter { selectedPlanter ?? .terracotta }
 
     public init() {}
 
     public func progress(of plant: Species) -> Double {
-        if collection.contains(plant) { return 1 }
-        return min(1, max(0, growth[plant, default: 0] / GrowthConfig.cycle(plant)))
+        guard let elapsed = growingSeconds(for: plant) else { return 1 }
+        return min(1, max(0, elapsed / GrowthConfig.cycle(plant)))
+    }
+
+    fileprivate func growingSeconds(for plant: Species) -> TimeInterval? {
+        let lifetime = growth[plant, default: 0]
+        if let baseline = keepsakeDates?[plant]?.growthAtReplanting { return lifetime - baseline }
+        return collection.contains(plant) ? nil : lifetime
+    }
+
+    public func growthCount(for plant: Species) -> Int {
+        keepsakeDates?[plant]?.growthCount ?? (collection.contains(plant) ? 1 : 0)
+    }
+
+    public func canReplant(_ plant: Species) -> Bool {
+        active == nil && collection.contains(plant) && keepsakeDates?[plant]?.growthAtReplanting == nil
+    }
+
+    fileprivate mutating func replant(_ plant: Species) {
+        guard canReplant(plant) else { return }
+        keepsakeDates?[plant]?.growthAtReplanting = growth[plant, default: 0]
+        selected = plant
+    }
+
+    private func firstSessionStart(for plant: Species) -> Date? {
+        history.first(where: { $0.plant == plant })?.started ?? (active?.plant == plant ? active?.started : nil)
+    }
+
+    public func keepsake(for plant: Species) -> PlantKeepsake? {
+        guard collection.contains(plant) else { return nil }
+        let dates = keepsakeDates?[plant] ?? KeepsakeRecord(firstPlantedAt: firstSessionStart(for: plant), maturedAt: nil)
+        return PlantKeepsake(species: plant, firstPlantedAt: dates.firstPlantedAt,
+                            maturedAt: dates.maturedAt, growthCount: growthCount(for: plant))
+    }
+
+    fileprivate mutating func restoreKeepsakeDates() {
+        // Freeze what the old save actually knows before any new session starts.
+        for plant in collection where keepsakeDates?[plant] == nil {
+            saveKeepsakeDates(for: plant, maturedAt: nil)
+        }
+    }
+
+    private mutating func saveKeepsakeDates(for plant: Species, maturedAt: Date?) {
+        let dates = KeepsakeRecord(firstPlantedAt: firstSessionStart(for: plant), maturedAt: maturedAt, growthCount: 1)
+        if keepsakeDates == nil { keepsakeDates = [:] }
+        keepsakeDates?[plant] = dates
     }
 
     fileprivate mutating func restoreUnlocks() {
         unlocked.formUnion(collection.compactMap(\.successor))
     }
 
-    fileprivate mutating func recordMaturity(of plant: Species) {
-        guard progress(of: plant) >= 1, collection.insert(plant).inserted else { return }
-        if let next = plant.successor { unlocked.insert(next) }
+    @discardableResult
+    fileprivate mutating func recordMaturity(of plant: Species, at date: Date? = nil) -> [GardenMilestone] {
+        guard let elapsed = growingSeconds(for: plant), elapsed >= GrowthConfig.cycle(plant) else { return [] }
+        if !collection.insert(plant).inserted {
+            let count = growthCount(for: plant)
+            keepsakeDates?[plant]?.growthCount = count + 1
+            keepsakeDates?[plant]?.growthAtReplanting = nil
+            return [.plantMatured(plant)]
+        }
+        saveKeepsakeDates(for: plant, maturedAt: date)
+        var milestones: [GardenMilestone] = [.plantMatured(plant)]
+        if let next = plant.successor, unlocked.insert(next).inserted {
+            milestones.append(.seedUnlocked(next))
+        }
+        return milestones
     }
 }
 
@@ -108,13 +188,14 @@ public struct GardenClock {
 
     public init(_ garden: Garden = Garden()) {
         self.garden = garden
+        self.garden.restoreKeepsakeDates()
         finishedSeconds = garden.history.reduce(0) { $0 + $1.elapsed }
     }
     public var running: Bool { anchor != nil }
     public var focusSeconds: TimeInterval { finishedSeconds + (garden.active?.elapsed ?? 0) }
 
     public func canUse(_ planter: Planter) -> Bool {
-        focusSeconds >= Double(planter.unlockMinutes * 60)
+        focusSeconds >= planter.unlockSeconds
     }
 
     public mutating func selectPlanter(_ planter: Planter) {
@@ -127,29 +208,47 @@ public struct GardenClock {
         garden.selected = plant
     }
 
+    public mutating func replant(_ plant: Species) {
+        garden.replant(plant)
+    }
+
     public mutating func start(at now: TimeInterval, date: Date = Date()) {
         guard garden.active == nil else { return }
         garden.active = Session(id: UUID(), plant: garden.selected, started: date)
         anchor = now
     }
 
-    public mutating func advance(to now: TimeInterval) {
-        guard let last = anchor, now > last, let plant = garden.active?.plant else { return }
+    @discardableResult
+    public mutating func advance(to now: TimeInterval, date: Date = Date()) -> [GardenMilestone] {
+        guard let last = anchor, now > last, let plant = garden.active?.plant else { return [] }
+        let previousFocus = focusSeconds
         let seconds = now - last
         anchor = now
         garden.active?.elapsed += seconds
-        var credit = seconds
         #if DEBUG
-        if accelerated { credit *= GrowthConfig.acceleratedRate }
+        let rate = accelerated ? GrowthConfig.acceleratedRate : 1
+        #else
+        let rate = 1.0
         #endif
-        garden.growth[plant, default: 0] += credit
-        garden.recordMaturity(of: plant)
+        garden.growth[plant, default: 0] += seconds * rate
+        var milestones = [GardenMilestone]()
+        if let growth = garden.growingSeconds(for: plant), growth >= GrowthConfig.cycle(plant) {
+            // A delayed tick can straddle midnight. Date the actual crossing within this running interval.
+            let overshoot = min(seconds, (growth - GrowthConfig.cycle(plant)) / rate)
+            milestones = garden.recordMaturity(of: plant, at: date.addingTimeInterval(-overshoot))
+        }
+        for planter in Planter.allCases where previousFocus < planter.unlockSeconds && canUse(planter) {
+            milestones.append(.planterUnlocked(planter))
+        }
+        return milestones
     }
 
-    public mutating func pause(at now: TimeInterval) {
-        advance(to: now)
+    @discardableResult
+    public mutating func pause(at now: TimeInterval, date: Date = Date()) -> [GardenMilestone] {
+        let milestones = advance(to: now, date: date)
         anchor = nil
         resumeOnWake = false
+        return milestones
     }
 
     public mutating func resume(at now: TimeInterval) {
@@ -157,19 +256,23 @@ public struct GardenClock {
         anchor = now
     }
 
-    public mutating func finish(at now: TimeInterval, date: Date = Date()) {
-        pause(at: now)
-        guard var completed = garden.active else { return }
+    @discardableResult
+    public mutating func finish(at now: TimeInterval, date: Date = Date()) -> [GardenMilestone] {
+        let milestones = pause(at: now, date: date)
+        guard var completed = garden.active else { return milestones }
         completed.finished = date
         garden.history.append(completed)
         finishedSeconds += completed.elapsed
         garden.active = nil
+        return milestones
     }
 
-    public mutating func sleep(at now: TimeInterval) {
-        guard running else { return }
-        pause(at: now)
+    @discardableResult
+    public mutating func sleep(at now: TimeInterval, date: Date = Date()) -> [GardenMilestone] {
+        guard running else { return [] }
+        let milestones = pause(at: now, date: date)
         resumeOnWake = true
+        return milestones
     }
 
     public mutating func wake(at now: TimeInterval) {
@@ -179,9 +282,11 @@ public struct GardenClock {
     }
 
     #if DEBUG
-    public mutating func toggleAcceleration(at now: TimeInterval) {
-        advance(to: now)
+    @discardableResult
+    public mutating func toggleAcceleration(at now: TimeInterval, date: Date = Date()) -> [GardenMilestone] {
+        let milestones = advance(to: now, date: date)
         accelerated.toggle()
+        return milestones
     }
     #endif
 }
@@ -196,6 +301,7 @@ public struct GardenFile {
         guard garden.version == 1 else { throw CocoaError(.fileReadUnknown) }
         // A collected plant can acquire a new successor in a later release.
         garden.restoreUnlocks()
+        garden.restoreKeepsakeDates()
         // Re-evaluate saved growth when a configured cycle becomes shorter.
         for plant in Species.allCases where garden.unlocked.contains(plant) {
             garden.recordMaturity(of: plant)

@@ -5,10 +5,13 @@ import GrowthCore
 final class GardenModel: ObservableObject {
     @Published private(set) var clock: GardenClock
     @Published private(set) var storageMessage: String?
+    var onMilestones: ([GardenMilestone]) -> Void = { _ in }
+    var onTimerStarted: (() -> Void)?
     private let file: GardenFile
     private let canSave: Bool
     private var timer: Timer?
     private var lastSave: TimeInterval = 0
+    private var pendingMilestones: [GardenMilestone] = []
     var garden: Garden { clock.garden }
     // Darwin's monotonic uptime excludes time in system sleep.
     private var now: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
@@ -39,15 +42,25 @@ final class GardenModel: ObservableObject {
 
     private func tick() {
         let time = now
-        clock.advance(to: time)
-        if time - lastSave >= GrowthConfig.checkpointInterval { save() }
+        let milestones = clock.advance(to: time)
+        if !milestones.isEmpty || time - lastSave >= GrowthConfig.checkpointInterval {
+            save(milestones)
+        }
     }
 
-    private func save() {
+    private func save(_ milestones: [GardenMilestone] = []) {
         guard canSave else { return }
+        pendingMilestones.append(contentsOf: milestones)
         do {
             try file.save(garden)
             if storageMessage != nil { storageMessage = nil }
+            // Commit the unlock before showing it. A failed checkpoint keeps
+            // the pending events for the next successful save.
+            if !pendingMilestones.isEmpty {
+                let committed = pendingMilestones
+                pendingMilestones.removeAll()
+                onMilestones(committed)
+            }
         } catch {
             storageMessage = "保存失败。\n" + error.localizedDescription
         }
@@ -56,20 +69,33 @@ final class GardenModel: ObservableObject {
 
     func primary() {
         guard canSave else { return }
-        if garden.active == nil { clock.start(at: now) }
-        else if clock.running { clock.pause(at: now) }
-        else { clock.resume(at: now) }
-        save()
+        if clock.running {
+            save(clock.pause(at: now))
+        } else {
+            if garden.active == nil { clock.start(at: now) }
+            else { clock.resume(at: now) }
+            save()
+            onTimerStarted?()
+        }
         drive()
     }
-    func finish() { clock.finish(at: now); save(); drive() }
+    func finish() { save(clock.finish(at: now)); drive() }
     func select(_ plant: Species) { clock.select(plant); save() }
+    func replant() {
+        let species = garden.selected
+        guard canSave, garden.canReplant(species) else { return }
+        clock.replant(species)
+        save()
+    }
     func selectPlanter(_ planter: Planter) { clock.selectPlanter(planter); save() }
-    func sleep() { clock.sleep(at: now); save(); drive() }
+    func sleep() { save(clock.sleep(at: now)); drive() }
     func wake() { clock.wake(at: now); drive() }
-    func shutdown() { clock.pause(at: now); save(); drive() }
+    func shutdown() { save(clock.pause(at: now)); drive() }
     #if DEBUG
-    func accelerate() { clock.toggleAcceleration(at: now) }
+    func accelerate() {
+        let milestones = clock.toggleAcceleration(at: now)
+        if !milestones.isEmpty { save(milestones) }
+    }
     #endif
 
     var primaryTitle: String {
@@ -115,9 +141,11 @@ final class PlantScaleSettings: ObservableObject {
 final class DesktopPreferences {
     private let defaults: UserDefaults
     let scaleSettings: PlantScaleSettings
+    let progressDisplay: ProgressDisplayPreferences
     init(_ defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.scaleSettings = PlantScaleSettings(defaults: defaults)
+        self.progressDisplay = ProgressDisplayPreferences(defaults: defaults)
         defaults.register(defaults: ["plantVisible": true, "plantPinned": true])
     }
     var visible: Bool {

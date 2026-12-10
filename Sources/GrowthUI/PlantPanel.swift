@@ -8,37 +8,92 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+enum PlantWindowPlacement {
+    // Use the pointer's display during a drag so clamping cannot trap the plant on one monitor.
+    static func screenIndex(for frame: CGRect, pointer: CGPoint?, screens: [CGRect]) -> Int? {
+        if let pointer, let index = screens.firstIndex(where: { $0.contains(pointer) }) { return index }
+        var bestIndex: Int?
+        var bestArea: CGFloat = 0
+        for (index, screen) in screens.enumerated() {
+            let overlap = screen.intersection(frame)
+            let area = overlap.width * overlap.height
+            if !overlap.isNull && area > bestArea {
+                bestArea = area
+                bestIndex = index
+            }
+        }
+        return bestIndex
+    }
+
+    static func fittedSize(_ size: CGSize, in desktop: CGRect) -> CGSize {
+        let factor = min(1, desktop.width / size.width, desktop.height / size.height)
+        return CGSize(width: min(desktop.width, (size.width * factor).rounded()),
+                      height: min(desktop.height, (size.height * factor).rounded()))
+    }
+
+    static func clamped(_ frame: CGRect, to desktop: CGRect) -> CGRect {
+        let x = min(max(frame.minX.rounded(), desktop.minX), desktop.maxX - frame.width)
+        let y = min(max(frame.minY.rounded(), desktop.minY), desktop.maxY - frame.height)
+        return CGRect(origin: CGPoint(x: x, y: y), size: frame.size)
+    }
+}
+
 @MainActor
 final class PlantSurface: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
     private var drawing: BotanicalDrawing
     private let host: NSHostingView<PlantCanvas>
+    private let indicator = PlantProgressIndicator()
+    private var displaySubscription: AnyCancellable?
     var openControls: (() -> Void)?
+    var movePlant: ((_ pointer: NSPoint, _ grabFraction: NSPoint) -> Void)?
     var endGesture: (() -> Void)?
     private var startMouse: NSPoint?
-    private var startOrigin: NSPoint = .zero
+    private var grabFraction: NSPoint = .zero
     private var potPressed = false
     private var dragged = false
     var potBounds: NSRect { drawing.potBounds.applying(PlantCanvas.transform(fitting: bounds.size)) }
     var holdingMouse: Bool { startMouse != nil }
 
-    init(drawing: BotanicalDrawing, size: NSSize) {
+    init(drawing: BotanicalDrawing, size: NSSize, progress: Double = 0,
+         display: ProgressDisplayPreferences? = nil) {
         self.drawing = drawing
         host = NSHostingView(rootView: PlantCanvas(drawing: drawing))
         super.init(frame: NSRect(origin: .zero, size: size))
         host.frame = bounds
         host.autoresizingMask = [.width, .height]
         addSubview(host)
+        indicator.frame = bounds
+        indicator.autoresizingMask = [.width, .height]
+        indicator.setAccessibilityElement(false)
+        addSubview(indicator)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("花盆，打开计时和收藏")
+        updateIndicator(progress: progress, bar: display?.showBar ?? true, percent: display?.showPercent ?? true)
+        if let display {
+            displaySubscription = display.$showBar.combineLatest(display.$showPercent).sink { [weak self] bar, percent in
+                guard let self else { return }
+                self.updateIndicator(progress: self.indicator.progress, bar: bar, percent: percent)
+            }
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func accessibilityPerformPress() -> Bool { openControls?(); return true }
-    func update(_ new: BotanicalDrawing) {
+    func update(_ new: BotanicalDrawing, progress: Double) {
         drawing = new
-        host.rootView = PlantCanvas(drawing: new)
+        host.rootView = PlantCanvas(drawing: new, glint: host.rootView.glint)
+        updateIndicator(progress: progress, bar: indicator.showBar, percent: indicator.showPercent)
+    }
+    private func updateIndicator(progress: Double, bar: Bool, percent: Bool) {
+        indicator.configure(progress: progress, showBar: bar, showPercent: percent)
+        let label = bar || percent ? "当前植物成熟度 \(PlantProgressIndicator.percent(for: progress))%" : nil
+        if accessibilityValue() as? String != label { setAccessibilityValue(label) }
+    }
+    func setGlint(_ frame: PlanterGlintFrame?) {
+        guard host.rootView.glint != frame else { return }
+        host.rootView.glint = frame
     }
     func potInScreenFrame(_ frame: NSRect) -> NSRect {
         let pot = drawing.potBounds.applying(PlantCanvas.transform(fitting: frame.size))
@@ -51,6 +106,7 @@ final class PlantSurface: NSView {
     }
 
     func ink(at point: NSPoint) -> Bool { bounds.contains(point) && drawing.contains(drawingPoint(point)) }
+    func onGlazedPot(at point: NSPoint) -> Bool { bounds.contains(point) && drawing.onGlazedPot(drawingPoint(point)) }
 
     private func onPot(_ event: NSEvent) -> Bool {
         drawing.onPot(drawingPoint(convert(event.locationInWindow, from: nil)))
@@ -62,8 +118,11 @@ final class PlantSurface: NSView {
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
-        startMouse = window?.convertPoint(toScreen: event.locationInWindow)
-        startOrigin = window?.frame.origin ?? .zero
+        guard let window else { return }
+        let pointer = window.convertPoint(toScreen: event.locationInWindow)
+        startMouse = pointer
+        grabFraction = NSPoint(x: (pointer.x - window.frame.minX) / window.frame.width,
+                               y: (pointer.y - window.frame.minY) / window.frame.height)
         potPressed = onPot(event)
         dragged = false
     }
@@ -72,7 +131,7 @@ final class PlantSurface: NSView {
         let dx = cursor.x - startMouse.x, dy = cursor.y - startMouse.y
         guard dragged || hypot(dx, dy) >= 3 else { return }
         dragged = true
-        window?.setFrameOrigin(NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy))
+        movePlant?(cursor, grabFraction)
     }
     override func mouseUp(with event: NSEvent) {
         let open = potPressed && !dragged && onPot(event)
@@ -87,25 +146,31 @@ final class PlantPanel: NSObject, NSWindowDelegate {
     let panel: NSPanel
     let surface: PlantSurface
     let controls: ControlsPanel
+    let keepsakes: PlantKeepsakeWindowController
     private let preferences: DesktopPreferences
     private var subscription: AnyCancellable?
     private var scaleSubscription: AnyCancellable?
     private var zoomAnchor: (frame: NSRect, foot: NSPoint)?
     private var pointerTimer: Timer?
     private var lastPointer: NSPoint?
+    private var hover = PlanterHover()
+    private var hoverHitRetries = 0
     private var drawnSpecies: Species
     private var drawnProgress: Double
     private var drawnPlanter: Planter
 
     init(model: GardenModel, preferences: DesktopPreferences) {
         let scale = preferences.scaleSettings
-        controls = ControlsPanel(model: model, scaleSettings: scale)
+        let keepsakes = PlantKeepsakeWindowController(model: model)
+        self.keepsakes = keepsakes
+        controls = ControlsPanel(model: model, scaleSettings: scale, onShowKeepsake: keepsakes.show)
         self.preferences = preferences
         drawnSpecies = model.garden.selected
         drawnProgress = model.garden.progress(of: drawnSpecies)
         drawnPlanter = model.garden.planter
         surface = PlantSurface(drawing: BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter),
-                               size: Self.canvasSize(at: scale.percent))
+                               size: Self.canvasSize(at: scale.percent), progress: drawnProgress,
+                               display: preferences.progressDisplay)
         panel = FloatingPanel(contentRect: surface.bounds, styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
         super.init()
@@ -120,6 +185,7 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         panel.setAccessibilityTitle("生长 · 悬浮植物")
         applyLevel()
         restorePosition()
+        surface.movePlant = { [weak self] pointer, grab in self?.move(to: pointer, grab: grab) }
         surface.openControls = { [weak self] in self?.toggleControls() }
         surface.endGesture = { [weak self] in
             guard let self else { return }
@@ -136,6 +202,23 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         return NSSize(width: BotanicalDrawing.size.width * scale, height: BotanicalDrawing.size.height * scale)
     }
 
+    private func screen(for frame: NSRect, pointer: NSPoint? = nil) -> NSScreen? {
+        let screens = NSScreen.screens
+        let index = PlantWindowPlacement.screenIndex(for: frame, pointer: pointer, screens: screens.map(\.frame))
+        return index.map { screens[$0] }
+    }
+
+    private func move(to pointer: NSPoint, grab: NSPoint) {
+        guard let desktop = screen(for: panel.frame, pointer: pointer)?.visibleFrame else { return }
+        let size = PlantWindowPlacement.fittedSize(Self.canvasSize(at: preferences.scaleSettings.percent), in: desktop)
+        let origin = NSPoint(x: pointer.x - grab.x * size.width, y: pointer.y - grab.y * size.height)
+        let target = PlantWindowPlacement.clamped(NSRect(origin: origin, size: size), to: desktop)
+        if panel.frame != target {
+            zoomAnchor = nil
+            panel.setFrame(target, display: true)
+        }
+    }
+
     private func resize(to percent: Int) {
         let oldFrame = panel.frame
         let oldPot = surface.potInScreenFrame(oldFrame)
@@ -143,20 +226,16 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         // WindowServer's rounding error. Moving the panel establishes a new anchor.
         let foot = zoomAnchor.flatMap { $0.frame == oldFrame ? $0.foot : nil }
             ?? NSPoint(x: oldPot.midX, y: oldPot.minY)
-        var target = NSRect(origin: .zero, size: Self.canvasSize(at: percent))
+        let center = NSPoint(x: oldPot.midX, y: oldPot.midY)
+        guard let desktop = (screen(for: oldFrame, pointer: center) ?? NSScreen.main)?.visibleFrame else { return }
+        var target = NSRect(origin: .zero, size: PlantWindowPlacement.fittedSize(Self.canvasSize(at: percent), in: desktop))
         let scaledPot = surface.potInScreenFrame(target)
         target.origin = NSPoint(x: foot.x - scaledPot.midX, y: foot.y - scaledPot.minY)
-        let center = NSPoint(x: oldPot.midX, y: oldPot.midY)
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? panel.screen {
-            let visible = screen.visibleFrame
-            target.origin.x = max(visible.minX, min(target.minX, visible.maxX - target.width))
-            target.origin.y = max(visible.minY, min(target.minY, visible.maxY - target.height))
-        }
-        panel.setFrame(target, display: true)
+        panel.setFrame(PlantWindowPlacement.clamped(target, to: desktop), display: true)
         zoomAnchor = (panel.frame, foot)
         preferences.origin = panel.frame.origin
         controls.reposition()
-        refreshHitTesting()
+        synchronizeHover()
     }
 
     private func updateDrawing(_ garden: Garden) {
@@ -166,9 +245,14 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         drawnProgress = progress
         drawnSpecies = garden.selected
         drawnPlanter = garden.planter
-        surface.update(BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter))
-        if changedPot { controls.reposition() }
-        refreshHitTesting()
+        surface.update(BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter),
+                       progress: drawnProgress)
+        if changedPot {
+            controls.reposition()
+            synchronizeHover()
+        } else {
+            refreshHitTesting()
+        }
     }
 
     func applyLevel() {
@@ -176,23 +260,25 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         controls.level = panel.level
     }
 
-    func windowDidMove(_ notification: Notification) { controls.reposition() }
+    func windowDidMove(_ notification: Notification) {
+        controls.reposition()
+        synchronizeHover()
+    }
     func windowDidChangeScreen(_ notification: Notification) { controls.reposition() }
 
     func restorePosition() {
         guard let main = NSScreen.main else { return }
-        let size = panel.frame.size
-        let origin = preferences.origin ?? NSPoint(x: main.visibleFrame.maxX - size.width - 8,
-                                                   y: main.visibleFrame.minY + 8)
-        let frame = NSRect(origin: origin, size: size)
-        // Keep a graspable part of the pot on a connected display.
+        let saved = preferences.origin.map { NSRect(origin: $0, size: panel.frame.size) }
+        let previousScreen = saved.flatMap { screen(for: $0) }
+        let desktop = (previousScreen ?? main).visibleFrame
+        let size = PlantWindowPlacement.fittedSize(Self.canvasSize(at: preferences.scaleSettings.percent), in: desktop)
+        let corner = NSPoint(x: desktop.maxX - size.width - 8, y: desktop.minY + 8)
+        let origin = previousScreen == nil ? corner : saved?.origin ?? corner
+        let target = PlantWindowPlacement.clamped(NSRect(origin: origin, size: size), to: desktop)
         zoomAnchor = nil
-        let grip = surface.potInScreenFrame(frame).insetBy(dx: 10, dy: 5)
-        if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(grip) }) {
-            panel.setFrameOrigin(origin)
-        } else {
-            panel.setFrameOrigin(NSPoint(x: main.visibleFrame.maxX-size.width-8, y: main.visibleFrame.minY+8))
-        }
+        if panel.frame != target { panel.setFrame(target, display: true) }
+        preferences.origin = panel.frame.origin
+        controls.reposition()
     }
 
     func toggleVisibility() {
@@ -206,23 +292,67 @@ final class PlantPanel: NSObject, NSWindowDelegate {
 
     private func show() {
         panel.orderFrontRegardless()
-        refreshHitTesting()
-        guard pointerTimer == nil else { return }
+        resumePointerTracking()
+    }
+
+    func resumePointerTracking() {
+        guard panel.isVisible, pointerTimer == nil else { return }
+        synchronizeHover()
         // An ignored NSPanel can miss movement notifications over other apps.
         // Sampling the public cursor position also works over the desktop and
         // does not require Accessibility or Input Monitoring permission.
         let timer = Timer(timeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let point = NSEvent.mouseLocation
-                guard self.lastPointer != point else { return }
-                self.lastPointer = point
-                self.refreshHitTesting(at: point)
-            }
+            MainActor.assumeIsolated { self?.samplePointer() }
         }
         timer.tolerance = 0.004
         RunLoop.main.add(timer, forMode: .common)
         pointerTimer = timer
+    }
+
+    private func isOverGlaze(at screenPoint: NSPoint) -> Bool {
+        guard panel.isVisible, drawnPlanter != .terracotta else { return false }
+        let point = surface.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
+        return surface.onGlazedPot(at: point)
+    }
+
+    private func synchronizeHover() {
+        // Moving a pot under a stationary pointer is not a new entry.
+        let pointer = NSEvent.mouseLocation
+        refreshHitTesting(at: pointer)
+        lastPointer = pointer
+        hoverHitRetries = 0
+        hover.reset(overPot: isOverGlaze(at: pointer))
+        surface.setGlint(nil)
+    }
+
+    private func samplePointer() {
+        let pointer = NSEvent.mouseLocation
+        let moved = lastPointer != pointer
+        guard moved || hoverHitRetries > 0 || hover.isPlaying else { return }
+        if moved {
+            lastPointer = pointer
+            refreshHitTesting(at: pointer)
+        }
+        guard drawnPlanter != .terracotta else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if NSEvent.pressedMouseButtons != 0 {
+            hoverHitRetries = 0
+            hover.reset(overPot: isOverGlaze(at: pointer))
+        } else if moved || hoverHitRetries > 0 || reduceMotion {
+            let onGlaze = isOverGlaze(at: pointer)
+            let inFront = onGlaze && NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0) == panel.windowNumber
+            // WindowServer may still report the window underneath immediately
+            // after click-through switches off. Confirm for up to 150 ms even
+            // when the pointer has already stopped, while respecting occlusion.
+            if onGlaze && !inFront && !reduceMotion {
+                hoverHitRetries = moved ? 6 : max(0, hoverHitRetries - 1)
+            } else {
+                hoverHitRetries = 0
+            }
+            hover.updatePointer(overPot: inFront, planter: drawnPlanter, at: now, reduceMotion: reduceMotion)
+        }
+        surface.setGlint(hover.progress(at: now).map { PlanterGlintFrame(planter: drawnPlanter, progress: $0) })
     }
 
     func refreshHitTesting(at screenPoint: NSPoint = NSEvent.mouseLocation) {
@@ -237,15 +367,19 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         else { controls.show(beside: surface) }
     }
 
-    private func stopPointerTracking() {
+    func stopPointerTracking() {
         pointerTimer?.invalidate()
         pointerTimer = nil
         lastPointer = nil
+        hoverHitRetries = 0
+        hover.reset(overPot: false)
+        surface.setGlint(nil)
     }
     func shutdown() {
         if panel.isVisible { preferences.origin = panel.frame.origin }
         stopPointerTracking()
         controls.dismiss()
+        keepsakes.window?.close()
         panel.orderOut(nil)
     }
 }

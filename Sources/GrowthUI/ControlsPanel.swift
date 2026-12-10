@@ -1,4 +1,5 @@
 import AppKit
+import GrowthCore
 import SwiftUI
 
 /// A transient child window with an explicit screen-space baseline at the foot of the pot.
@@ -12,7 +13,7 @@ final class ControlsPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    init(model: GardenModel, scaleSettings: PlantScaleSettings) {
+    init(model: GardenModel, scaleSettings: PlantScaleSettings, onShowKeepsake: @escaping (Species) -> Void) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         isReleasedWhenClosed = false
         isOpaque = false
@@ -36,7 +37,10 @@ final class ControlsPanel: NSPanel {
         scroll.scrollerStyle = .overlay
         material.addSubview(scroll)
         let resized: (NSSize) -> Void = { [weak self] in self?.position(contentSize: $0) }
-        let view = ControlsView(model: model, scaleSettings: scaleSettings, onScaleTracking: { [weak self] tracking in
+        let view = ControlsView(model: model, scaleSettings: scaleSettings, onShowKeepsake: { [weak self] species in
+            self?.dismiss()
+            onShowKeepsake(species)
+        }, onScaleTracking: { [weak self] tracking in
             guard let self else { return }
             // The slider must stay under the pointer while the parent panel resizes.
             self.sliderFrame = tracking ? self.frame : nil
