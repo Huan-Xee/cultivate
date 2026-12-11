@@ -116,7 +116,9 @@ final class PlanterGlintTests: XCTestCase {
                     break
                 }
             }
-            XCTAssertEqual(visibleFrame?.planter, planter)
+            let screenPoint = plant.panel.convertPoint(toScreen: plant.surface.convert(CGPoint(x: 120, y: 230), to: nil))
+            let frontmost = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+            XCTAssertEqual(visibleFrame?.planter, planter, "Expected pointer at \(screenPoint), actual \(NSEvent.mouseLocation), front \(frontmost), panel \(plant.panel.windowNumber), click-through \(plant.panel.ignoresMouseEvents)")
             try await Task.sleep(for: .seconds(PlanterHover.duration(for: planter) + 0.2))
             XCTAssertNil(canvas.rootView.glint)
         }

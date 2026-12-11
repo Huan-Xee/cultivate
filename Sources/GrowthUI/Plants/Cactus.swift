@@ -31,7 +31,7 @@ extension BotanicalDrawing {
         stamp(paddle, at: root, cell: padScale(main,3.5,4.4), anchor: pt(0.5,0.98), palette: sage)
         let open = ease(p,0.76,1)
         let top = pt(rightTip.x+5*ease(p,0.57,0.93),rightTip.y-40*ease(p,0.57,0.93))
-        stamp(bloom, at: top, cell: padScale(open,2.4,2.4), anchor: pt(0.5,0.9),
+        stamp(bloom, at: top, cell: padScale(open, 2.4 + 0.95 * motion.pulse, 2.4 + 0.45 * motion.pulse), anchor: pt(0.5,0.9),
               palette: [0xA54C5B,0xBE5A62,0xE17875,0xF9A394,0xF7CC78])
     }
 }

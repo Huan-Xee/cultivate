@@ -47,11 +47,13 @@ final class PlantSurface: NSView {
     private let indicator = PlantProgressIndicator()
     private var displaySubscription: AnyCancellable?
     var openControls: (() -> Void)?
+    var tapSpecimen: (() -> Void)?
     var movePlant: ((_ pointer: NSPoint, _ grabFraction: NSPoint) -> Void)?
     var endGesture: (() -> Void)?
     private var startMouse: NSPoint?
     private var grabFraction: NSPoint = .zero
     private var potPressed = false
+    private var specimenPressed = false
     private var dragged = false
     var potBounds: NSRect { drawing.potBounds.applying(PlantCanvas.transform(fitting: bounds.size)) }
     var holdingMouse: Bool { startMouse != nil }
@@ -124,6 +126,7 @@ final class PlantSurface: NSView {
         grabFraction = NSPoint(x: (pointer.x - window.frame.minX) / window.frame.width,
                                y: (pointer.y - window.frame.minY) / window.frame.height)
         potPressed = onPot(event)
+        specimenPressed = !potPressed && ink(at: convert(event.locationInWindow, from: nil))
         dragged = false
     }
     override func mouseDragged(with event: NSEvent) {
@@ -134,10 +137,13 @@ final class PlantSurface: NSView {
         movePlant?(cursor, grabFraction)
     }
     override func mouseUp(with event: NSEvent) {
-        let open = potPressed && !dragged && onPot(event)
+        let click = startMouse != nil && !dragged
+        let open = click && potPressed && onPot(event)
+        let tap = click && specimenPressed && !onPot(event) && ink(at: convert(event.locationInWindow, from: nil))
         startMouse = nil
         endGesture?()
         if open { openControls?() }
+        if tap { tapSpecimen?() }
     }
 }
 
@@ -147,6 +153,7 @@ final class PlantPanel: NSObject, NSWindowDelegate {
     let surface: PlantSurface
     let controls: ControlsPanel
     let keepsakes: PlantKeepsakeWindowController
+    let cabinet: CabinetWindowController
     private let preferences: DesktopPreferences
     private var subscription: AnyCancellable?
     private var scaleSubscription: AnyCancellable?
@@ -161,12 +168,16 @@ final class PlantPanel: NSObject, NSWindowDelegate {
     private var wasRunning = false
     private var tramLightStart: TimeInterval?
     private var drawnLight = 0.0
+    private var motionStart: TimeInterval?
 
     init(model: GardenModel, preferences: DesktopPreferences) {
         let scale = preferences.scaleSettings
         let keepsakes = PlantKeepsakeWindowController(model: model)
         self.keepsakes = keepsakes
-        controls = ControlsPanel(model: model, scaleSettings: scale, onShowKeepsake: keepsakes.show)
+        let cabinet = CabinetWindowController(model: model, showCard: keepsakes.show)
+        self.cabinet = cabinet
+        controls = ControlsPanel(model: model, scaleSettings: scale, onShowKeepsake: keepsakes.show,
+                                 onOpenCabinet: cabinet.show)
         self.preferences = preferences
         drawnSpecies = model.garden.selected
         drawnProgress = model.garden.progress(of: drawnSpecies)
@@ -177,6 +188,10 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         panel = FloatingPanel(contentRect: surface.bounds, styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
         super.init()
+        cabinet.onPlace = { [weak self] in
+            guard let self, !self.preferences.visible else { return }
+            self.toggleVisibility()
+        }
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -190,6 +205,8 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         restorePosition()
         surface.movePlant = { [weak self] pointer, grab in self?.move(to: pointer, grab: grab) }
         surface.openControls = { [weak self] in self?.toggleControls() }
+        surface.tapSpecimen = { [weak self] in self?.beginSpecimenMotion() }
+        updateMatureAction()
         surface.endGesture = { [weak self] in
             guard let self else { return }
             self.preferences.origin = self.panel.frame.origin
@@ -255,18 +272,51 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         wasRunning = clock.running
         let light = tramLightStart.map { 1 - ease((garden.active?.elapsed ?? 0) - $0, 0.2, 1.6) } ?? 0
         guard progress != drawnProgress || drawnSpecies != garden.selected || changedPot || light != drawnLight else { return }
+        let maturityChanged = (drawnProgress >= 1) != (progress >= 1)
+        if garden.selected != drawnSpecies || progress < 1 || changedPot { motionStart = nil }
         drawnLight = light
         drawnProgress = progress
         drawnSpecies = garden.selected
         drawnPlanter = garden.planter
-        surface.update(BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter, tramLight: light),
-                       progress: drawnProgress)
+        if maturityChanged { updateMatureAction() }
+        renderSpecimen()
         if changedPot {
             controls.reposition()
             synchronizeHover()
         } else {
             refreshHitTesting()
         }
+    }
+
+    private func updateMatureAction() {
+        let action = NSAccessibilityCustomAction(name: "播放成熟动作") { [weak self] in
+            self?.beginSpecimenMotion() ?? false
+        }
+        surface.setAccessibilityCustomActions(drawnProgress >= 1 ? [action] : [])
+    }
+
+    @discardableResult
+    private func beginSpecimenMotion() -> Bool {
+        guard panel.isVisible, drawnProgress >= 1, motionStart == nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
+        motionStart = ProcessInfo.processInfo.systemUptime
+        return true
+    }
+
+    private func renderSpecimen() {
+        var motion = SpecimenMotion()
+        if let start = motionStart {
+            let duration = drawnSpecies == .lastTram ? 2.8 : (drawnSpecies == .moonDig ? 2.0 : 1.5)
+            let phase = (ProcessInfo.processInfo.systemUptime - start) / duration
+            if phase >= 1 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                motionStart = nil
+            } else {
+                motion.phase = phase
+            }
+        }
+        let drawing = BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter,
+                                       tramLight: drawnLight, motion: motion)
+        surface.update(drawing, progress: drawnProgress)
     }
 
     func applyLevel() {
@@ -341,6 +391,10 @@ final class PlantPanel: NSObject, NSWindowDelegate {
 
     private func samplePointer() {
         let pointer = NSEvent.mouseLocation
+        if motionStart != nil {
+            renderSpecimen()
+            refreshHitTesting(at: pointer)
+        }
         let moved = lastPointer != pointer
         guard moved || hoverHitRetries > 0 || hover.isPlaying else { return }
         if moved {
@@ -388,12 +442,17 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         hoverHitRetries = 0
         hover.reset(overPot: false)
         surface.setGlint(nil)
+        if motionStart != nil {
+            motionStart = nil
+            renderSpecimen()
+        }
     }
     func shutdown() {
         if panel.isVisible { preferences.origin = panel.frame.origin }
         stopPointerTracking()
         controls.dismiss()
         keepsakes.window?.close()
+        cabinet.window?.close()
         panel.orderOut(nil)
     }
 }

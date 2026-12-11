@@ -26,7 +26,7 @@ extension BotanicalDrawing {
         for layer in 0..<3 {
             let count = [9, 9, 7][layer]
             let opening = ease(p, 0.52 + Double(layer) * 0.055, 0.95 + Double(layer) * 0.025)
-            let halfFan = [2.15, 1.72, 1.20][layer]
+            let halfFan = [2.15, 1.72, 1.20][layer] - (0.25 + Double(layer) * 0.13) * motion.pulse
             let colors: (UInt32, UInt32, UInt32) = [(0x995F73,0xC28089,0xEDAC9D),
                                                       (0x9D9FB2,0xE3DDD8,0xFFF1DB),
                                                       (0xB8B7C4,0xFFF9E9,0xFFFDF3)][layer]

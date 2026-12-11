@@ -37,8 +37,8 @@ extension BotanicalDrawing {
                   anchor: pt(0.05,0.96), palette: leaves)
         }
         let coil = 2.15*ease(p,0.35,0.94)
-        stamp(tendril, at: point(base,bend,tip,reach),cell: CGSize(width:coil,height:coil),
-              anchor: pt(0.08,1),palette: leaves)
+        stamp(tendril, at: point(base,bend,tip,reach),cell: CGSize(width: coil * (1 + 0.32 * motion.pulse), height: coil),
+              anchor: pt(0.08,1),palette: leaves, angle: 0.48 * motion.sway())
         for (index,node) in [0.44,0.65].enumerated() {
             let side = index == 0 ? -1.0 : 1.0
             let joint = point(base,bend,tip,node)

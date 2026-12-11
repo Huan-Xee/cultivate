@@ -219,6 +219,18 @@ public struct GardenClock {
         focusSeconds >= planter.unlockSeconds
     }
 
+    public func canPlace(_ plant: Species, in planter: Planter) -> Bool {
+        garden.unlocked.contains(plant) && canUse(planter) && (garden.active == nil || garden.active?.plant == plant)
+    }
+
+    @discardableResult
+    public mutating func place(_ plant: Species, in planter: Planter) -> Bool {
+        guard canPlace(plant, in: planter) else { return false }
+        garden.selected = plant
+        garden.selectedPlanter = planter
+        return true
+    }
+
     public mutating func selectPlanter(_ planter: Planter) {
         guard canUse(planter) else { return }
         garden.selectedPlanter = planter

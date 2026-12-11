@@ -30,7 +30,8 @@ extension BotanicalDrawing {
                 steppedStem(base,pt(base.x,end.y),end,unfold)
                 let scale = (leaves == 6 ? 2.8 : 2.2)*(1-0.17*node)*unfold
                 stamp(heart, at: end, cell: CGSize(width: side*scale,height: scale),
-                      anchor: pt(0.40,0.12), palette: i.isMultiple(of: 3) ? moss : jade)
+                      anchor: pt(0.40,0.12), palette: i.isMultiple(of: 3) ? moss : jade,
+                      angle: side * 0.32 * motion.sway(after: node * 0.34))
             }
         }
     }

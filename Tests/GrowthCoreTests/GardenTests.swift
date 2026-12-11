@@ -2,6 +2,30 @@ import XCTest
 @testable import GrowthCore
 
 final class GardenTests: XCTestCase {
+    func testPlacingCabinetCombinationKeepsChangesAtomicAndSessionBound() {
+        var clock = GardenClock()
+        clock.start(at: 0)
+        clock.advance(to: GrowthConfig.cycle(.pothos))
+        let session = clock.garden.active
+        let original = clock.garden
+        XCTAssertFalse(clock.place(.cactus, in: .porcelain))
+        XCTAssertEqual(clock.garden, original)
+        XCTAssertTrue(clock.place(.pothos, in: .porcelain))
+        XCTAssertEqual(clock.garden.active, session)
+        XCTAssertTrue(clock.running)
+        clock.pause(at: 3600)
+        XCTAssertFalse(clock.place(.cactus, in: .terracotta))
+        XCTAssertEqual(clock.garden.planter, .porcelain)
+        clock.finish(at: 4000)
+        let resting = clock.garden
+        XCTAssertFalse(clock.place(.cactus, in: .horizon))
+        XCTAssertFalse(clock.place(.moonDig, in: .terracotta))
+        XCTAssertEqual(clock.garden, resting)
+        XCTAssertTrue(clock.place(.cactus, in: .terracotta))
+        XCTAssertEqual(clock.garden.selected, .cactus)
+        XCTAssertEqual(clock.garden.progress(of: .cactus), 0)
+        XCTAssertEqual(clock.garden.history.last?.plant, .pothos)
+    }
     func testFractionalSessionAndPauses() {
         var clock = GardenClock()
         XCTAssertEqual(clock.garden.unlocked, [.pothos])

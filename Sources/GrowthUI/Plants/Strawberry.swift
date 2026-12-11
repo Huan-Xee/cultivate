@@ -52,10 +52,11 @@ extension BotanicalDrawing {
             let bloom = 2.0*ease(p, 0.31+delay, 0.50+delay)*(1-ease(p, 0.50+delay, 0.65+delay))
             stamp(.bloom, at: end, cell: CGSize(width: bloom, height: bloom), anchor: pt(0.5,0.45), palette: whiteBloom)
             let fruit = (i == 0 ? 3.1 : 2.56) * ease(p, 0.45+delay, 0.91+delay)
+            let swing = (i == 0 ? 0.35 : -0.33) * motion.sway(after: delay)
             let cell = CGSize(width: fruit, height: fruit)
-            stamp(.berry, at: end, cell: cell, anchor: pt(0.5,0.07), palette: greenBerry)
+            stamp(.berry, at: end, cell: cell, anchor: pt(0.5,0.07), palette: greenBerry, angle: swing)
             stamp(.berry, at: end, cell: cell, anchor: pt(0.5,0.07), palette: redBerry,
-                  bottomFraction: ease(p, 0.68+delay, 0.92+delay))
+                  bottomFraction: ease(p, 0.68+delay, 0.92+delay), angle: swing)
         }
         let t = ease(p, 0.4, 0.9), tip = pt(140, 83), bend = pt(139, 133)
         steppedStem(root,bend,tip,t)

@@ -54,8 +54,10 @@ extension BotanicalDrawing {
         }
 
         // The far rail passes behind the building. The near rail runs in front of its platform.
-        let arrival = ease(p, 0.74, 1), angle = -1.45 + 3.40 * arrival
+        let lap = motion.isMoving ? ease(motion.phase, 0, 1) * 2 * Double.pi : 0
+        let arrival = ease(p, 0.74, 1), angle = -1.45 + 3.40 * arrival + lap
         let tramPosition = rail(angle, 2)
+        let illumination = max(windowLight, motion.pulse)
         func drawCar(_ picture: inout BotanicalDrawing) {
             let appear = ease(p, 0.73, 0.82)
             let size = 2.05 * appear
@@ -65,11 +67,11 @@ extension BotanicalDrawing {
                                pt(roof.x - size, roof.y - 4 * size)], width: max(1,size), 0x505B60)
             picture.stamp(coach, at: tramPosition, cell: CGSize(width: size, height: size), anchor: pt(0.5,1),
                           palette: [0x394B4D,0xB85542,0x6B7A76,0xD47350,0xF3D4A0,0x9B5044,0x9EB9AF,0xDCE3C2,0xFFD083])
-            if windowLight > 0 {
+            if illumination > 0 {
                 for column in [3, 8, 13, 18] {
                     let x = tramPosition.x + (CGFloat(column) - coach.width / 2) * size
                     let glass = CGRect(x: x, y: tramPosition.y - (coach.height - 4) * size, width: 3 * size, height: 3 * size)
-                    picture.fill(Path(glass), 0xFFF3B0, opacity: windowLight)
+                    picture.fill(Path(glass), 0xFFF3B0, opacity: illumination)
                 }
             }
         }

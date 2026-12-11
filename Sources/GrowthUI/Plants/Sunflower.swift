@@ -46,7 +46,8 @@ private let greenBud = PixelStamp([
 
 extension BotanicalDrawing {
     mutating func sunflower(_ p: Double) {
-        let root = pt(120,199), bend = pt(104,120), tip = pt(139,63)
+        let nod = motion.sway()
+        let root = pt(120,199), bend = pt(104 + 4 * nod,120), tip = pt(139 + 16 * nod,63 + 7 * abs(nod))
         let reach = min(1,p/0.79)
         steppedStem(root,bend,tip,reach)
         for (node,side,size) in [(0.14,-1.0,2.4),(0.35,1.0,3.1),(0.58,-1.0,2.7),(0.74,1.0,1.8)] {
@@ -60,6 +61,7 @@ extension BotanicalDrawing {
         stamp(greenBud, at: head, cell: CGSize(width: 2.6*bud,height: 3.0*bud),
               anchor: pt(0.5,0.88), palette: [0x52693D,0x729048,0xA2B952,0xD3CF70])
         stamp(corolla, at: pt(head.x,head.y-9*bud), cell: CGSize(width: 2.56*open,height: 2.48*sqrt(open)),
-              anchor: pt(0.5,0.5), palette: [0xB46B27,0xE39529,0xF5B936,0xFFD65A,0x764629,0x92562E,0xCA8D42,0xAB6C31])
+              anchor: pt(0.5,0.5), palette: [0xB46B27,0xE39529,0xF5B936,0xFFD65A,0x764629,0x92562E,0xCA8D42,0xAB6C31],
+              angle: 0.25 * nod)
     }
 }

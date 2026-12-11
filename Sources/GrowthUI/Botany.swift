@@ -13,6 +13,19 @@ func ease(_ value: Double, _ start: Double, _ end: Double) -> Double {
     return t * t * (3 - 2 * t)
 }
 
+/// Phase of a single tap response. Zero and one both produce the exact resting artwork.
+struct SpecimenMotion {
+    var phase: Double = 0
+    var isMoving: Bool { phase > 0 && phase < 1 }
+    var pulse: Double { isMoving ? pow(sin(.pi * phase), 2) : 0 }
+
+    func sway(after delay: Double = 0) -> Double {
+        guard isMoving, phase > delay else { return 0 }
+        let t = (phase - delay) / (1 - delay)
+        return sin(3 * .pi * t) * sin(.pi * t) * (1 - 0.55 * t)
+    }
+}
+
 struct BotanicalDrawing {
     static let size = CGSize(width: 240, height: 264)
     static let planterViewport = CGRect(x: 54, y: 184, width: 132, height: 75)
@@ -22,8 +35,11 @@ struct BotanicalDrawing {
     }
     private var marks = [Mark]()
     private var foliage = 0..<0
+    private(set) var motion = SpecimenMotion()
 
-    init(_ species: Species, progress: Double, planter: Planter = .terracotta, tramLight: Double = 0) {
+    init(_ species: Species, progress: Double, planter: Planter = .terracotta, tramLight: Double = 0,
+         motion: SpecimenMotion = SpecimenMotion()) {
+        if progress >= 1 { self.motion = motion }
         soil(planter)
         let start = marks.count
         grow(species, progress: progress, tramLight: tramLight)

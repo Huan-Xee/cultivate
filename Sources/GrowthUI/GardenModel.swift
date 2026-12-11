@@ -88,6 +88,11 @@ final class GardenModel: ObservableObject {
         save()
     }
     func selectPlanter(_ planter: Planter) { clock.selectPlanter(planter); save() }
+    func place(_ plant: Species, in planter: Planter) -> Bool {
+        guard canSave, clock.place(plant, in: planter) else { return false }
+        save()
+        return storageMessage == nil
+    }
     func sleep() { save(clock.sleep(at: now)); drive() }
     func wake() { clock.wake(at: now); drive() }
     func shutdown() { save(clock.pause(at: now)); drive() }

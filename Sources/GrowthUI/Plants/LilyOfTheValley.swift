@@ -29,16 +29,17 @@ extension BotanicalDrawing {
             let drop = CGFloat(24 - i * 3)
             let offset = CGFloat(19 - i)
             let hook = pt(joint.x + offset, joint.y - 9)
-            let stemEnd = pt(joint.x + offset, joint.y + drop)
+            let swing = motion.sway(after: Double(i) * 0.065)
+            let stemEnd = pt(joint.x + offset + 5 * swing, joint.y + drop)
             let end = point(joint, hook, stemEnd, growth)
             steppedStem(joint, hook, stemEnd, growth)
             let open = ease(p, arrival + 0.09, min(1, arrival + 0.33))
             let size = (1.92 - CGFloat(i) * 0.13) * growth
             let cell = CGSize(width: size * (0.46 + 0.54 * open), height: size * (0.77 + 0.23 * open))
             let anchor = pt(0.5, 0)
-            stamp(bell, at: end, cell: cell, anchor: anchor, palette: [0x688D72,0x9BB695,0xB5C997,0xCDD8A0,0xE2E5AD])
+            stamp(bell, at: end, cell: cell, anchor: anchor, palette: [0x688D72,0x9BB695,0xB5C997,0xCDD8A0,0xE2E5AD], angle: -0.40 * swing)
             stamp(bell, at: end, cell: cell, anchor: anchor, palette: [0x6D9188,0xAAC7B0,0xDEE9CD,0xFFFBE4,0xFFFEF4],
-                  bottomFraction: open)
+                  bottomFraction: open, angle: -0.40 * swing)
         }
     }
 }

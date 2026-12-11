@@ -11,6 +11,9 @@ private let skull = PixelStamp([
 ])
 
 private enum LunarSpecimen {
+    static let spine = [pt(150,96),pt(143,101),pt(136,107),pt(127,111),pt(117,112),pt(106,114),
+                        pt(95,117),pt(86,123),pt(79,131),pt(76,141),pt(79,151),pt(86,158),
+                        pt(97,162),pt(107,161),pt(116,157),pt(122,151),pt(122,145),pt(118,142)]
     static let outline = [pt(43,153),pt(47,124),pt(62,108),pt(66,87),pt(86,82),pt(100,65),
                           pt(126,59),pt(142,66),pt(156,65),pt(177,81),pt(181,98),
                           pt(195,115),pt(191,139),pt(178,158),pt(169,178),pt(152,184),
@@ -52,9 +55,6 @@ private enum LunarSpecimen {
         // Folded wing with three fine fingers, partly behind a row of arched ribs.
         bone([pt(119,111), pt(114,99), pt(99,83), pt(90,86)], 4)
         for tip in [pt(76,104), pt(84,106), pt(94,103)] { bone([pt(90,86),tip], 2) }
-        let spine = [pt(150,96),pt(143,101),pt(136,107),pt(127,111),pt(117,112),pt(106,114),
-                     pt(95,117),pt(86,123),pt(79,131),pt(76,141),pt(79,151),pt(86,158),
-                     pt(97,162),pt(107,161),pt(116,157),pt(122,151),pt(122,145),pt(118,142)]
         for i in 1..<spine.count {
             let a = spine[i-1], b = spine[i], width = CGFloat(i <= 9 ? 5 : (i < 15 ? 4 : 2))
             bone([a, pt(a.x + (b.x-a.x) * 0.75, a.y + (b.y-a.y) * 0.75)], width)
@@ -83,6 +83,7 @@ extension BotanicalDrawing {
         guard uncovered > 0 else { return }
         if uncovered >= 1 {
             overlay(LunarSpecimen.excavation, transform: transform)
+            if motion.isMoving { scanSpine() }
             return
         }
         // A stepped excavation front fans outward from the first exposed tail fragment.
@@ -98,5 +99,22 @@ extension BotanicalDrawing {
             if right > left { aperture.addRect(CGRect(x: left, y: Double(row), width: right-left, height: 2)) }
         }
         overlay(LunarSpecimen.excavation, transform: transform, through: aperture)
+    }
+
+    private mutating func scanSpine() {
+        let bones = LunarSpecimen.spine
+        let count = Double(bones.count - 1)
+        let front = (1 - motion.phase) * (count + 3) - 2
+        for (i, joint) in bones.enumerated().dropLast() {
+            let brightness = max(0, 1 - abs(Double(i) - front) / 2.6)
+            guard brightness > 0 else { continue }
+            let a = joint, b = bones[i + 1]
+            let path = Path { path in
+                path.move(to: a)
+                path.addLine(to: b)
+            }.strokedPath(StrokeStyle(lineWidth: 5, lineCap: .square))
+            fill(path, 0xBAFFF0, opacity: brightness)
+            fill(Path(CGRect(x: a.x - 2, y: a.y - 2, width: 4, height: 4)), 0xF5FFDB, opacity: brightness)
+        }
     }
 }

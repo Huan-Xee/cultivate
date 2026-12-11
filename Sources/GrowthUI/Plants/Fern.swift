@@ -30,7 +30,7 @@ extension BotanicalDrawing {
                 let length = width*unfold*(0.35+0.65*sin((u-0.07)*Double.pi))
                 let steps = max(1,Int(ceil(length/1.8)))
                 for side in [-1.0,1.0] {
-                    let angle = along+side*(0.40+0.65*unfold)
+                    let angle = along + side * (0.40 + 0.65 * unfold + 0.55 * motion.sway(after: u * 0.38))
                     for step in 0...steps {
                         let t = Double(step)/Double(steps)
                         let x = ((a.x+length*t*cos(angle))/2).rounded()*2

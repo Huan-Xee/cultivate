@@ -46,7 +46,7 @@ extension BotanicalDrawing {
         for (i, sign) in [1.0,-1.0].enumerated() {
             let w = (0.72+2.30*open)*bud
             stamp(.outerPetal, at: pt(neck.x+sign*2*bud,neck.y), cell: CGSize(width: sign*w, height: (2.95-0.32*open-Double(i)*0.16)*bud),
-                  anchor: pt(0.83,1), palette: i == 0 ? lit : shade)
+                  anchor: pt(0.83,1), palette: i == 0 ? lit : shade, angle: -sign * 0.34 * motion.pulse)
         }
     }
 }

@@ -70,6 +70,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         timerAction = add("", to: menu, action: #selector(primary))
         endAction = add("结束计时", to: menu, action: #selector(finish))
         menu.addItem(.separator())
+        add("打开收藏柜…", to: menu, action: #selector(openCabinet))
         let collection = add("我的植物", to: menu, action: nil)
         collection.isEnabled = true
         let choices = NSMenu()
@@ -176,6 +177,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         plant.keepsakes.show(species)
     }
     @objc private func visibility() { plant.toggleVisibility() }
+    @objc private func openCabinet() { plant.controls.dismiss(); plant.cabinet.show() }
     @objc private func showSettings() {
         if settingsWindow == nil {
             settingsWindow = AppSettingsWindow(notifications: notifications, display: preferences.progressDisplay, updates: updates)

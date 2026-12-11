@@ -12,6 +12,7 @@ struct ControlsView: View {
     @ObservedObject var model: GardenModel
     let scaleSettings: PlantScaleSettings
     let onShowKeepsake: (Species) -> Void
+    let onOpenCabinet: () -> Void
     let onScaleTracking: (Bool) -> Void
     @Environment(\.colorScheme) private var appearance
     private var accent: Color {
@@ -41,6 +42,9 @@ struct ControlsView: View {
                 HStack {
                     Text("成熟度")
                     Spacer()
+                    if progress >= 1 {
+                        Text(current.isDiorama ? "轻点微景观播放动作" : "轻点植株播放动作")
+                    }
                     Text("\(Int(progress*100))%").monospacedDigit()
                 }
                 .font(.caption).foregroundStyle(.secondary)
@@ -55,9 +59,13 @@ struct ControlsView: View {
                     Text(garden.active == nil ? "待开始" : (model.clock.running ? "计时中" : "已暂停"))
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                Text("累计专注 " + clockText(model.clock.focusSeconds))
-                    .monospacedDigit().font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("totalFocusTime")
+                HStack {
+                    Text("累计专注 " + clockText(model.clock.focusSeconds))
+                        .monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("totalFocusTime")
+                    Spacer()
+                    Button("打开收藏柜…", action: onOpenCabinet).font(.caption).buttonStyle(.link)
+                }
             }
             HStack(spacing: 8) {
                 Button(action: model.primary) {

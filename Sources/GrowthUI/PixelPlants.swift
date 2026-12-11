@@ -23,9 +23,10 @@ struct PixelStamp {
 
 extension BotanicalDrawing {
     mutating func stamp(_ art: PixelStamp, at base: CGPoint, cell: CGSize,
-                                anchor: CGPoint, palette: [UInt32], bottomFraction: Double = 1) {
+                                anchor: CGPoint, palette: [UInt32], bottomFraction: Double = 1, angle: Double = 0) {
         guard abs(cell.width) > 0.015, cell.height > 0.015, bottomFraction > 0 else { return }
         let transform = CGAffineTransform(translationX: base.x, y: base.y)
+            .rotated(by: angle)
             .scaledBy(x: cell.width, y: cell.height)
             .translatedBy(x: -anchor.x * art.width, y: -anchor.y * art.height)
         let reveal = CGRect(x: 0, y: floor(art.height * (1-bottomFraction)), width: art.width, height: art.height)

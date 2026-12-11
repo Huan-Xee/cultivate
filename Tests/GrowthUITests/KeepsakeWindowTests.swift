@@ -124,7 +124,8 @@ final class KeepsakeWindowTests: XCTestCase {
             let document = try XCTUnwrap(scroll.documentView)
             document.scrollToVisible(CGRect(x: 10, y: document.isFlipped ? document.bounds.maxY - 4 : 1, width: 4, height: 3))
             try await Task.sleep(for: .milliseconds(200))
-            let labels = try await shelf.textLocations(species.name)
+            // Each tile has a unique prefix. Vision can confuse 末 and 未 at this caption size.
+            let labels = try await shelf.textLocations(String(species.name.prefix(2)))
             let tile = try XCTUnwrap(labels.min(by: { $0.y < $1.y }), species.name)
             try shelf.clickTestPoint(tile)
             XCTAssertEqual(try file.load().selected, species)

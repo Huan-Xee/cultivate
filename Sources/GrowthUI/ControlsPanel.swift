@@ -13,7 +13,8 @@ final class ControlsPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    init(model: GardenModel, scaleSettings: PlantScaleSettings, onShowKeepsake: @escaping (Species) -> Void) {
+    init(model: GardenModel, scaleSettings: PlantScaleSettings, onShowKeepsake: @escaping (Species) -> Void,
+         onOpenCabinet: @escaping () -> Void) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         isReleasedWhenClosed = false
         isOpaque = false
@@ -40,6 +41,9 @@ final class ControlsPanel: NSPanel {
         let view = ControlsView(model: model, scaleSettings: scaleSettings, onShowKeepsake: { [weak self] species in
             self?.dismiss()
             onShowKeepsake(species)
+        }, onOpenCabinet: { [weak self] in
+            self?.dismiss()
+            onOpenCabinet()
         }, onScaleTracking: { [weak self] tracking in
             guard let self else { return }
             // The slider must stay under the pointer while the parent panel resizes.
