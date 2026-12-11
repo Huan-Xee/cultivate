@@ -24,6 +24,9 @@ extension BotanicalDrawing {
         case .second:
             skin = [0x557043,0x839249,0xB2BB59,0xD3D576,0xFFF1B9]
             flower = [0xA3484B,0xD45458,0xF4806C,0xFFBA8B,0xFFE49E]
+        case .mutation:
+            skin = [0x483D73,0x7976B9,0xAAA6EE,0xD3D3FF,0xF8FFF6]
+            flower = [0x2D6573,0x3C9494,0x59CEB4,0xBAF9D3,0xF7FFC1]
         case .fourth:
             skin = [0x2E516F,0x407DA1,0x63ADBF,0x98DADE,0xE0FFFF]
             flower = [0x9C642F,0xDB832D,0xF7AC38,0xFFE274,0xFFFAAB]
@@ -46,6 +49,12 @@ extension BotanicalDrawing {
         stamp(paddle, at: leftBase, cell: padScale(left,3.0,3.0), anchor: pt(0.79,0.92), palette: skin)
         stamp(paddle, at: rightBase, cell: padScale(right,3.0,3.0), anchor: pt(0.22,0.92), palette: skin)
         stamp(paddle, at: root, cell: padScale(main,3.5,4.4), anchor: pt(0.5,0.98), palette: skin)
+        if variant == .mutation {
+            let g = ease(p, 0.48, 0.89)
+            let ghost = PixelStamp(["...1111...",".11233211.","1223333221","1231331321","1231331321","1222332221","1222222221","1212112121","1.11..11.1"])
+            stamp(ghost, at: pt(103 + 7 * motion.sway(), 125 - 81 * g - 10 * motion.pulse),
+                  cell: padScale(g,3.6,3.6), anchor: pt(0.5,0.5), palette: [0x514276,0xBDCCFA,0xF5FCFF])
+        }
         let open = ease(p,0.76,1)
         if variant == .fourth {
             let star = pt(117, 199 - 64 * main - 90 * crown)

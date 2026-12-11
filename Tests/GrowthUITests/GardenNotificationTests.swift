@@ -5,6 +5,21 @@ import XCTest
 
 final class GardenNotificationTests: XCTestCase {
     @MainActor
+    func testRareVariantUsesTheExistingMaturitySwitch() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = NotificationPreferences(defaults: defaults)
+        let message = GardenNotificationMessage.make(for: [.plantMatured(.pothos)], preferences: preferences,
+                                                      newMutations: [.pothos], growthCount: { _ in 2 })
+        XCTAssertTrue(message?.body.contains("水晶绿萝") == true)
+        XCTAssertTrue(message?.body.contains("银斑垂藤") == true)
+        preferences.plantMaturity = false
+        XCTAssertNil(GardenNotificationMessage.make(for: [.plantMatured(.pothos)], preferences: preferences,
+                                                     newMutations: [.pothos]))
+    }
+
+    @MainActor
     func testFirstPermissionPromptIsSharedAndSubmitsOneSilentNotification() async throws {
         let name = "GrowthNotificationTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

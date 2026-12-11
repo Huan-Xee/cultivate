@@ -25,6 +25,11 @@ extension BotanicalDrawing {
             vines = [(pt(126,79),pt(82,48),0.0,0.88,6), (pt(220,4),pt(180,145),0.10,0.83,6)]
             leaf = [0x2F5757,0x49877B,0x77B59C,0xD3E3CC,0xFBF8D9]
             splash = [0x405C61,0x799C94,0xA7CDBB,0xF2F7E1,0xFFFFF0]
+        case .mutation:
+            vines = [(pt(105,116),pt(55,63),0.04,0.85,5), (pt(110,83),pt(140,29),0,0.82,6),
+                     (pt(194,117),pt(181,84),0.22,0.68,4)]
+            leaf = [0x324D76,0x4183A2,0x60CCC3,0xB3F8EB,0xF8FFFF]
+            splash = [0x594F92,0x8678D8,0x9CA6FA,0xC6E5FD,0xFFFFFF]
         case .fourth:
             vines = [(pt(1,76),pt(120,42),0.0,0.89,7), (pt(239,76),pt(120,42),0.04,0.89,7)]
             leaf = [0x73562B,0xAE7534,0xE29C42,0xF8CB63,0xFFF4B5]

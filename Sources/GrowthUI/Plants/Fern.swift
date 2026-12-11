@@ -28,6 +28,14 @@ extension BotanicalDrawing {
                 (pt(88,139),pt(40,151),0.31,21,0xB96635,0xE4A15F)
             ]
             curlPalette = [0x8B473C,0xC2784A,0xFFD778]
+        case .mutation:
+            fronds = [(pt(133,117),pt(193,57),0.06,22,0x246785,0x46B4B5),
+                      (pt(74,106),pt(51,63),0.08,21,0x3A5381,0x62C6C4),
+                      (pt(107,125),pt(145,24),0,26,0x53408D,0x808EDB),
+                      (pt(66,143),pt(32,125),0.29,19,0x26796F,0xA5D571),
+                      (pt(180,143),pt(196,138),0.22,21,0x366A8A,0x6EDCB0),
+                      (pt(79,105),pt(100,37),0.12,22,0x265D98,0x5BDCBD)]
+            curlPalette = [0x4C3585,0xF2A347,0xFFF09B]
         case .fourth:
             fronds = [
                 (pt(119,94),pt(120,23),0.0,23,0x385779,0x85B6DA),

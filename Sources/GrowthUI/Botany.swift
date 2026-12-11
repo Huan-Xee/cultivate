@@ -111,6 +111,18 @@ struct BotanicalDrawing {
         case .lilyOfTheValley: lilyOfTheValley(p)
         case .nightBloom: nightBloom(p)
         }
+        if variant == .mutation {
+            let colors: [UInt32] = species == .nightBloom || species == .moonDig ? [0xFFE5B2,0xFF8574] : [0xFFFFC8,0x72DFD9]
+            for (i, point) in [pt(52,81),pt(182,46),pt(195,116),pt(84,27)].enumerated() {
+                let g = ease(p, 0.48 + 0.08 * Double(i), 0.98)
+                guard g > 0 else { continue }
+                let r = (i.isMultiple(of: 2) ? 4.0 : 6.0) * g * (1 + motion.pulse * 0.6)
+                let x = point.x + 4 * motion.sway(), y = point.y - 6 * motion.pulse
+                var star = Path(CGRect(x: x-r, y: y-1.5, width: 2*r, height: 3))
+                star.addRect(CGRect(x: x-1.5, y: y-r, width: 3, height: 2*r))
+                fill(star, colors[i%2], opacity: g)
+            }
+        }
         if night, !species.isDiorama {
             let rise = ease(p, 0.16, 0.95)
             // The insects are lights only and never extend the mouse hit area.

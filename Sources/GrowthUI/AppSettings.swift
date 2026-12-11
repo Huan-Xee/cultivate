@@ -49,12 +49,34 @@ final class NotificationPreferences: ObservableObject {
     }
 }
 
+enum DesktopInteraction: String, CaseIterable, Identifiable {
+    case normal, avoid, passThrough
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .normal: return "正常交互"
+        case .avoid: return "智能避让"
+        case .passThrough: return "完全穿透"
+        }
+    }
+}
+
 @MainActor
 final class ProgressDisplayPreferences: ObservableObject {
     private let defaults: UserDefaults
     private enum Key {
         static let showBar = "showGrowthProgressBar"
         static let showPercent = "showGrowthPercentage"
+    }
+
+    @Published var visitors: Bool { didSet { defaults.set(visitors, forKey: "gardenVisitors") } }
+    @Published var effects: Bool { didSet { defaults.set(effects, forKey: "gardenEffects") } }
+    @Published var locked: Bool { didSet { defaults.set(locked, forKey: "lockDesktopGarden") } }
+    @Published var interaction: DesktopInteraction { didSet { defaults.set(interaction.rawValue, forKey: "desktopInteraction") } }
+    @Published var shelf: ShelfStyle { didSet { defaults.set(shelf.rawValue, forKey: "gardenShelf") } }
+    var shelfOrigin: CGPoint? {
+        get { defaults.string(forKey: "gardenShelfOrigin").map(NSPointFromString) }
+        set { defaults.set(newValue.map(NSStringFromPoint), forKey: "gardenShelfOrigin") }
     }
 
     @Published var showBar: Bool {
@@ -69,6 +91,11 @@ final class ProgressDisplayPreferences: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        visitors = defaults.object(forKey: "gardenVisitors") as? Bool ?? true
+        effects = defaults.object(forKey: "gardenEffects") as? Bool ?? true
+        locked = defaults.bool(forKey: "lockDesktopGarden")
+        interaction = defaults.string(forKey: "desktopInteraction").flatMap(DesktopInteraction.init) ?? .normal
+        shelf = defaults.string(forKey: "gardenShelf").flatMap(ShelfStyle.init) ?? .none
         showBar = defaults.object(forKey: Key.showBar) as? Bool ?? true
         showPercent = defaults.object(forKey: Key.showPercent) as? Bool ?? true
         lighting = defaults.string(forKey: "desktopLighting").flatMap(DesktopLighting.init(rawValue:)) ?? .automatic
@@ -117,6 +144,22 @@ private struct AppSettingsView: View {
                     Button("导出备份…") { GardenBackupPanel.export(model) }
                     Button("导入备份…") { GardenBackupPanel.restore(model) }
                 }
+            }
+            Section("桌面花园") {
+                Picker("像素置物架", selection: $display.shelf) {
+                    ForEach(ShelfStyle.allCases) { Text($0.title).tag($0) }
+                }
+                if display.shelf != .none {
+                    Text("拖动一盆或花架可整体移动。选「自由摆放」可回到原位置。").font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("随机访客", isOn: $display.visitors)
+                Toggle("生长特效与组合彩蛋", isOn: $display.effects)
+                Toggle("锁定位置", isOn: $display.locked)
+                Picker("鼠标交互", selection: $display.interaction) {
+                    ForEach(DesktopInteraction.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented)
+                Text("智能避让会在指针停留后淡出并穿透，移开即恢复。完全穿透时可从菜单栏恢复交互。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("通知提醒") {
                 Toggle("植物成熟", isOn: binding(for: \.plantMaturity))

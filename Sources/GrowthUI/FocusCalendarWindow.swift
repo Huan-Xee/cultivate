@@ -6,9 +6,13 @@ import SwiftUI
 @MainActor
 final class FocusCalendarWindowController: NSObject, NSWindowDelegate {
     private let model: GardenModel
+    private let report: FocusReportWindow
     private(set) var window: NSWindow?
 
-    init(model: GardenModel) { self.model = model }
+    init(model: GardenModel, report: FocusReportWindow? = nil) {
+        self.model = model
+        self.report = report ?? FocusReportWindow(model: model)
+    }
 
     func show() {
         if window == nil {
@@ -17,7 +21,8 @@ final class FocusCalendarWindowController: NSObject, NSWindowDelegate {
                                  backing: .buffered, defer: false)
             panel.title = "专注日历"
             panel.isReleasedWhenClosed = false
-            panel.contentView = NSHostingView(rootView: FocusCalendarView(data: FocusCalendarData(model)))
+            panel.contentView = NSHostingView(rootView: FocusCalendarView(data: FocusCalendarData(model),
+                                                                        openReport: report.show(date:)))
             panel.contentMinSize = NSSize(width: 490, height: 540)
             panel.center()
             panel.setFrameAutosaveName("GrowthFocusCalendar")
@@ -78,6 +83,7 @@ private func durationText(_ seconds: TimeInterval) -> String {
 
 private struct FocusCalendarView: View {
     @ObservedObject var data: FocusCalendarData
+    let openReport: (Date) -> Void
     @State private var selected = Date()
     @State private var today = Date()
     @Environment(\.colorScheme) private var scheme
@@ -145,6 +151,7 @@ private struct FocusCalendarView: View {
             HStack {
                 Text("\(String(year)) 年 \(month) 月").font(.system(size: 23, weight: .medium, design: .serif))
                 Spacer()
+                Button("专注报告…") { openReport(selected) }
                 Button { moveMonth(-1, calendar: calendar) } label: { Image(systemName: "chevron.left") }
                     .accessibilityLabel("上个月")
                 Button("今天") { selected = Date(); today = selected }

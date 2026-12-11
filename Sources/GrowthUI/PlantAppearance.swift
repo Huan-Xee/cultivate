@@ -3,6 +3,7 @@ import GrowthCore
 extension PlantVariant {
     func name(for plant: Species) -> String {
         guard self != .original else { return "原生" }
+        if self == .mutation { return plant.mutationName }
         let pair: (String, String)
         switch plant {
         case .pothos: pair = ("银斑垂藤", "琥珀花环")

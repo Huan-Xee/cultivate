@@ -12,6 +12,10 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     private var status: NSStatusItem!
     private let menu = NSMenu()
     private var settingsWindow: AppSettingsWindow?
+    private var report: FocusReportWindow!
+    private var shelfItems = [ShelfStyle: NSMenuItem]()
+    private var modeItems = [DesktopInteraction: NSMenuItem]()
+    private var lockAction: NSMenuItem!
     private var focusCalendar: FocusCalendarWindowController?
     private var updateAction: NSMenuItem!
     private var updateIndicator: AnyCancellable?
@@ -41,7 +45,10 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         model = GardenModel(file: GardenFile(url: support.appendingPathComponent(folder).appendingPathComponent("garden.json")))
         notifications.growthCount = { [weak model] species in model?.garden.growthCount(for: species) ?? 0 }
         model.onTimerStarted = { [weak notifications] in notifications?.requestPermissionIfNeeded() }
-        model.onMilestones = { [weak notifications] in notifications?.receive($0) }
+        model.onMilestones = { [weak notifications, weak model] in
+            notifications?.receive($0, newMutations: model?.newMutations ?? [])
+        }
+        report = FocusReportWindow(model: model)
         plant = PlantPanel(model: model, preferences: preferences)
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         updateIndicator = updates.$availableVersion.sink { [weak self] version in
@@ -73,7 +80,9 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         endAction = add("结束计时", to: menu, action: #selector(finish))
         menu.addItem(.separator())
         add("打开收藏柜…", to: menu, action: #selector(openCabinet))
+        add("奇遇图鉴…", to: menu, action: #selector(openGallery))
         add("专注日历…", to: menu, action: #selector(openCalendar))
+        add("专注报告…", to: menu, action: #selector(openReport))
         let collection = add("我的植物", to: menu, action: nil)
         collection.isEnabled = true
         let choices = NSMenu()
@@ -107,6 +116,24 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
             let item = add(pot.name, to: pots, action: #selector(selectPlanter(_:)))
             item.representedObject = pot.rawValue
             planterItems[pot] = item
+        }
+        let desktop = add("桌面布置", to: menu, action: nil)
+        let layout = NSMenu()
+        layout.autoenablesItems = false
+        layout.delegate = self
+        desktop.submenu = layout
+        desktop.isEnabled = true
+        for style in ShelfStyle.allCases {
+            let item = add(style.title, to: layout, action: #selector(setShelf(_:)))
+            item.representedObject = style.rawValue
+            shelfItems[style] = item
+        }
+        layout.addItem(.separator())
+        lockAction = add("锁定位置", to: layout, action: #selector(lockPosition))
+        for mode in DesktopInteraction.allCases {
+            let item = add(mode.title, to: layout, action: #selector(setMode(_:)))
+            item.representedObject = mode.rawValue
+            modeItems[mode] = item
         }
         showAction = add("", to: menu, action: #selector(visibility))
         pinAction = add("窗口置顶", to: menu, action: #selector(pin))
@@ -149,6 +176,10 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
             item.isEnabled = available
             item.state = pot == garden.planter ? .on : .off
         }
+        let display = preferences.progressDisplay
+        for (style, item) in shelfItems { item.state = display.shelf == style ? .on : .off }
+        for (mode, item) in modeItems { item.state = display.interaction == mode ? .on : .off }
+        lockAction.state = display.locked ? .on : .off
         showAction.title = preferences.visible ? "隐藏植物" : "显示植物"
         pinAction.state = preferences.pinned ? .on : .off
         #if DEBUG
@@ -181,9 +212,22 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     }
     @objc private func visibility() { plant.toggleVisibility() }
     @objc private func openCabinet() { plant.controls.dismiss(); plant.cabinet.show() }
+    @objc private func openGallery() { plant.controls.dismiss(); plant.gallery.show() }
+    @objc private func openReport() { plant.controls.dismiss(); report.show() }
+    @objc private func lockPosition() { preferences.progressDisplay.locked.toggle() }
+    @objc private func setShelf(_ item: NSMenuItem) {
+        if let id = item.representedObject as? String, let style = ShelfStyle(rawValue: id) {
+            preferences.progressDisplay.shelf = style
+        }
+    }
+    @objc private func setMode(_ item: NSMenuItem) {
+        if let id = item.representedObject as? String, let mode = DesktopInteraction(rawValue: id) {
+            preferences.progressDisplay.interaction = mode
+        }
+    }
     @objc private func openCalendar() {
         plant.controls.dismiss()
-        if focusCalendar == nil { focusCalendar = FocusCalendarWindowController(model: model) }
+        if focusCalendar == nil { focusCalendar = FocusCalendarWindowController(model: model, report: report) }
         focusCalendar?.show()
     }
     @objc private func showSettings() {
@@ -207,6 +251,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
 
     public func applicationWillTerminate(_ notification: Notification) {
         focusCalendar?.close()
+        report.close()
         model.shutdown()
         plant.shutdown()
     }

@@ -27,7 +27,7 @@ private let blades: [UInt32] = [0x254F4A, 0x437868, 0x69A388, 0xA1C29B]
 extension BotanicalDrawing {
     mutating func tulip(_ p: Double) {
         let root = pt(120,199), bend = pt(119,133)
-        let top = variant == .second ? pt(91, 86) : pt(135,79)
+        let top = variant == .mutation ? pt(114,70) : (variant == .second ? pt(91, 86) : pt(135,79))
         let g = min(1, p/0.84)
         let neck = point(root,bend,top,g)
         steppedStem(root,bend,top,g)
@@ -60,6 +60,10 @@ extension BotanicalDrawing {
             center = [0x241630, 0x502F5E, 0x723F77, 0xB780A7]
             lit = [0x301D40, 0x5A3264, 0x884778, 0xD280A5]
             shade = [0x20172E, 0x351E48, 0x522753, 0x895184]
+        case .mutation:
+            center = [0x354879,0x4A89AE,0x5ADEB8,0xF1FFBF]
+            lit = [0x286877,0x3CAFA0,0x60F4B4,0xF5FFB9]
+            shade = [0x4B3069,0x704CB4,0xBE76D4,0xFFB4D7]
         case .fourth:
             center = [0x7D9EB4, 0xABC8D9, 0xEFF4FF, 0xFFFBF0]
             lit = [0x7499B2, 0xB9DBED, 0xEAF6FE, 0xFFFCF0]

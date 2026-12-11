@@ -11,6 +11,8 @@ final class GardenModel: ObservableObject {
     private var canSave: Bool
     private var timer: Timer?
     private var lastSave: TimeInterval = 0
+    private var knownMutations: Set<Species> = []
+    private(set) var newMutations: Set<Species> = []
     private var pendingMilestones: [GardenMilestone] = []
     var garden: Garden { clock.garden }
     // Darwin's monotonic uptime excludes time in system sleep.
@@ -21,6 +23,7 @@ final class GardenModel: ObservableObject {
         do {
             clock = GardenClock(try file.load())
             canSave = true
+            knownMutations = Set(garden.collection.filter { garden.canUse(.mutation, for: $0) })
         } catch {
             clock = GardenClock()
             canSave = false
@@ -59,7 +62,11 @@ final class GardenModel: ObservableObject {
             if !pendingMilestones.isEmpty {
                 let committed = pendingMilestones
                 pendingMilestones.removeAll()
+                let mutations = Set(garden.collection.filter { garden.canUse(.mutation, for: $0) })
+                newMutations = mutations.subtracting(knownMutations)
+                knownMutations = mutations
                 onMilestones(committed)
+                newMutations.removeAll()
             }
         } catch {
             storageMessage = "保存失败。\n" + error.localizedDescription
@@ -108,6 +115,21 @@ final class GardenModel: ObservableObject {
         if clock.promoteDisplay(id) { save() }
     }
 
+    func customizeCard(_ plant: Species, details: CardPersonalization) {
+        guard canSave, garden.collection.contains(plant) else { return }
+        clock.customizeCard(plant, details: details)
+        save()
+    }
+    func meet(_ visitor: GardenVisitor) {
+        guard canSave, garden.date(for: visitor) == nil else { return }
+        clock.meet(visitor)
+        save()
+    }
+    func discover(_ secret: GardenSecret) {
+        guard canSave, garden.date(for: secret) == nil, clock.discover(secret) else { return }
+        save()
+    }
+
     func exportBackup(to url: URL) throws {
         guard canSave else { throw CocoaError(.fileReadCorruptFile) }
         if clock.running { tick() }
@@ -133,6 +155,7 @@ final class GardenModel: ObservableObject {
         pendingMilestones.removeAll()
         canSave = true
         storageMessage = nil
+        knownMutations = Set(replacement.collection.filter { replacement.canUse(.mutation, for: $0) })
         clock = GardenClock(replacement)
         drive()
         return needsArchive ? archive : nil

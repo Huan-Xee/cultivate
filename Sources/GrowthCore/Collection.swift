@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 public enum PlantVariant: String, CaseIterable, Codable, Identifiable {
-    case original, second, fourth
+    case original, second, fourth, mutation
     public var id: Self { self }
 
     public var requiredMaturities: Int {
@@ -10,6 +10,7 @@ public enum PlantVariant: String, CaseIterable, Codable, Identifiable {
         case .original: return 0
         case .second: return 2
         case .fourth: return 4
+        case .mutation: return 6 // Guaranteed by this maturity. A lucky roll can unlock it earlier.
         }
     }
 }

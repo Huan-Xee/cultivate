@@ -40,8 +40,16 @@ struct PlantKeepsakeCard: View {
     var variant: PlantVariant = .original
     var planter: Planter = .terracotta
     var animationPaused = false
+    var details = CardPersonalization()
+    var onCustomize: ((CardPersonalization) -> Void)?
+    var exporter: CardExportSession?
+    var exportFrame: CardExportFrame?
     var onClose: (() -> Void)?
-    @State private var tilt = KeepsakeTilt()
+    @State private var dragTilt = KeepsakeTilt()
+    @State private var reversed = false
+    @State private var editing = false
+    private var showingBack: Bool { exportFrame?.back ?? reversed }
+    private var tilt: KeepsakeTilt { exportFrame?.tilt ?? dragTilt }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
@@ -80,17 +88,28 @@ struct PlantKeepsakeCard: View {
     var body: some View {
         GeometryReader { geometry in
             let scale = min(1, geometry.size.width / Self.size.width, geometry.size.height / Self.size.height)
-            cardFace
-                .scaleEffect(scale)
-                .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            Group {
+                if editing, let onCustomize {
+                    CardEditorView(keepsake.species, details: details) { updated in
+                        onCustomize(updated)
+                        editing = false
+                        reversed = true
+                    } onCancel: { editing = false }
+                } else {
+                    cardFace
+                        .scaleEffect(x: exportFrame?.widthScale ?? 1, y: 1)
+                }
+            }
+            .scaleEffect(scale)
+            .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
     }
 
     private var cardFace: some View {
         let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Label("生长纪念卡", systemImage: "leaf")
+            HStack(spacing: 5) {
+                Label(onClose == nil ? "生长纪念卡" : "纪念卡", systemImage: "leaf")
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(detail)
                 Spacer()
                 HStack(spacing: 3) {
@@ -103,29 +122,94 @@ struct PlantKeepsakeCard: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("闪卡 \(grade.rawValue) 级，" + grade.name)
                 if let onClose {
-                    Button(action: onClose) {
-                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
-                            .frame(width: 22, height: 22).background(detail.opacity(0.09), in: Circle())
+                    actionButton("arrow.triangle.2.circlepath", showingBack ? "查看正面" : "查看卡背") {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.20)) { reversed.toggle() }
                     }
-                    .buttonStyle(.plain).help("关闭纪念卡").accessibilityLabel("关闭纪念卡")
+                    if onCustomize != nil {
+                        actionButton("pencil", "编辑纪念卡") { editing = true }
+                    }
+                    if let exporter {
+                        CardExportButton(session: exporter) {
+                            KeepsakeGIF(keepsake: keepsake, variant: variant, planter: planter, details: details,
+                                        dark: scheme == .dark, reducedMotion: reduceMotion)
+                        }
+                    }
+                    actionButton("xmark", "关闭纪念卡", action: onClose)
                 }
             }
             .frame(height: 24)
-            .background(CardDragSurface(mode: .moveWindow).help("拖动标题可移动纪念卡"))
-            HStack(alignment: .firstTextBaseline) {
-                Text(keepsake.species.name)
-                    .font(.system(size: 32, weight: .semibold, design: .serif))
-                    .accessibilityAddTraits(.isHeader)
-                if variant != .original {
-                    Spacer()
-                    Text(variant.name(for: keepsake.species)).font(.callout).foregroundStyle(detail)
+            .overlay {
+                if exportFrame == nil {
+                    // Reserve the action buttons but let labels and the space between them drag as one strip.
+                    CardDragSurface(mode: .moveWindow).help("拖动标题可移动纪念卡")
+                        .padding(.trailing, onClose == nil ? 0 : 108)
                 }
             }
-            .lineLimit(1).minimumScaleFactor(0.72).padding(.top, 3).padding(.bottom, 9)
+            if showingBack { backFace } else { frontFace }
+        }
+        .padding(.horizontal, 21).padding(.vertical, 14)
+        .frame(width: 320, height: 388)
+        .foregroundStyle(ink)
+        .background(paper, in: shape)
+        .overlay { shape.strokeBorder(foil, lineWidth: 4).allowsHitTesting(false) }
+        .overlay { shape.inset(by: 6).strokeBorder(detail.opacity(0.3), lineWidth: 0.7).allowsHitTesting(false) }
+        .overlay {
+            if grade == .starlight {
+                StarlightFoil(still: reduceMotion || animationPaused, frameTime: exportFrame?.time)
+                    .clipShape(shape).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .overlay {
+            if exportFrame == nil {
+                CardDragSurface(mode: .tilt { translation in
+                    if let translation {
+                        dragTilt = reduceMotion ? KeepsakeTilt() : KeepsakeTilt(translation: translation)
+                    } else {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 1)) {
+                            dragTilt = KeepsakeTilt()
+                        }
+                    }
+                })
+                .padding(.top, 44)
+                .help("按住卡面轻拖可倾斜，松手回正")
+            }
+        }
+        .rotation3DEffect(.degrees(reduceMotion || exportFrame != nil ? 0 : tilt.pitch), axis: (x: 1, y: 0, z: 0), perspective: 0.46)
+        .rotation3DEffect(.degrees(reduceMotion || exportFrame != nil ? 0 : tilt.yaw), axis: (x: 0, y: 1, z: 0), perspective: 0.46)
+        .shadow(color: .black.opacity(exportFrame == nil ? (dark ? 0.42 : 0.27) : 0), radius: 6, x: -tilt.yaw / 5, y: 5 + tilt.pitch / 5)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .onChange(of: reduceMotion) { _, _ in dragTilt = KeepsakeTilt() }
+    }
+
+    private func actionButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                .frame(width: 22, height: 22).background(detail.opacity(0.09), in: Circle())
+        }
+        .buttonStyle(.plain).help(title).accessibilityLabel(title)
+    }
+
+    private var title: String { details.nickname.isEmpty ? keepsake.species.name : details.nickname }
+
+    private var frontFace: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.system(size: 32, weight: .semibold, design: .serif))
+                    .accessibilityAddTraits(.isHeader)
+                if variant != .original || !details.nickname.isEmpty {
+                    Spacer(minLength: 4)
+                    Text(details.nickname.isEmpty ? variant.name(for: keepsake.species) : keepsake.species.name)
+                        .font(.callout).foregroundStyle(detail).fixedSize()
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.38).frame(height: 39).padding(.top, 3).padding(.bottom, 9)
 
             specimenField
                 .overlay {
-                    PlantCanvas(drawing: BotanicalDrawing(keepsake.species, progress: 1, planter: planter, variant: variant))
+                    PlantCanvas(drawing: BotanicalDrawing(keepsake.species, progress: 1, planter: planter,
+                                                            motion: SpecimenMotion(phase: exportFrame?.motion ?? 0),
+                                                            variant: variant))
                         .frame(width: 175, height: 193)
                 }
                 .frame(maxWidth: .infinity)
@@ -147,36 +231,34 @@ struct PlantKeepsakeCard: View {
             .padding(.top, 7)
             .accessibilityElement(children: .combine)
         }
-        .padding(.horizontal, 21).padding(.vertical, 14)
-        .frame(width: 320, height: 388)
-        .foregroundStyle(ink)
-        .background(paper, in: shape)
-        .overlay { shape.strokeBorder(foil, lineWidth: 4).allowsHitTesting(false) }
-        .overlay { shape.inset(by: 6).strokeBorder(detail.opacity(0.3), lineWidth: 0.7).allowsHitTesting(false) }
-        .overlay {
-            if grade == .starlight {
-                StarlightFoil(still: reduceMotion || animationPaused)
-                    .clipShape(shape).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var backFace: some View {
+        VStack(spacing: 10) {
+            Text(title).font(.system(size: 24, weight: .semibold, design: .serif))
+                .lineLimit(1).minimumScaleFactor(0.52)
+            CardLandscape(design: details.back).frame(height: 138)
+            Spacer(minLength: 0)
+            if details.message.isEmpty {
+                Text(variant.name(for: keepsake.species) + " · " + planter.name).foregroundStyle(detail)
+            } else {
+                Text(details.message).font(.system(size: 16, design: .serif)).lineSpacing(3)
+                    .lineLimit(4).minimumScaleFactor(0.75).multilineTextAlignment(.center)
             }
-        }
-        .overlay {
-            CardDragSurface(mode: .tilt { translation in
-                if let translation {
-                    tilt = reduceMotion ? KeepsakeTilt() : KeepsakeTilt(translation: translation)
+            Spacer(minLength: 0)
+            Divider()
+            HStack {
+                Text(keepsake.species.name)
+                Spacer()
+                if let date = keepsake.maturedAt {
+                    Text("首次养成") + Text(" ") + Text(date, format: Date.FormatStyle(date: .long, time: .omitted,
+                                                                               locale: Locale(identifier: "zh_CN")))
                 } else {
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 1)) {
-                        tilt = KeepsakeTilt()
-                    }
+                    Text("首次养成日期未记录")
                 }
-            })
-            .padding(.top, 44)
-            .help("按住卡面轻拖可倾斜，松手回正")
-        }
-        .rotation3DEffect(.degrees(reduceMotion ? 0 : tilt.pitch), axis: (x: 1, y: 0, z: 0), perspective: 0.46)
-        .rotation3DEffect(.degrees(reduceMotion ? 0 : tilt.yaw), axis: (x: 0, y: 1, z: 0), perspective: 0.46)
-        .shadow(color: .black.opacity(dark ? 0.42 : 0.27), radius: 6, x: -tilt.yaw / 5, y: 5 + tilt.pitch / 5)
-        .frame(width: Self.size.width, height: Self.size.height)
-        .onChange(of: reduceMotion) { _, _ in tilt = KeepsakeTilt() }
+            }
+            .font(.system(size: 11, weight: .medium)).foregroundStyle(detail)
+        }.padding(.vertical, 8).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func dateField(_ title: String, date: Date?) -> some View {
@@ -257,50 +339,58 @@ struct PlantKeepsakeCard: View {
 /// Only this thin overlay is redrawn as time passes. The illustration and type stay cached.
 private struct StarlightFoil: View {
     let still: Bool
+    let frameTime: Double?
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still)) { timeline in
-            let seconds = still ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                let bounds = CGRect(origin: .zero, size: size)
-                let track = Path(roundedRect: bounds.insetBy(dx: 2.5, dy: 2.5), cornerRadius: 16.5)
-                let travel = (seconds * 28).truncatingRemainder(dividingBy: 240)
-                context.stroke(track, with: .color(.white.opacity(0.87)),
-                    style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 10], dashPhase: -travel))
-                for i in 0..<5 {
-                    let white = Color.white.opacity(0.90 - 0.16 * Double(i))
-                    context.stroke(track, with: .color(white),
-                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round, dash: [7, 233],
-                                           dashPhase: -travel * 4 + Double(i * 8)))
+        if let frameTime {
+            foil(seconds: frameTime)
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still)) { timeline in
+                foil(seconds: still ? 0 : timeline.date.timeIntervalSinceReferenceDate)
+            }
+        }
+    }
+
+    private func foil(seconds: Double) -> some View {
+        Canvas { context, size in
+            let bounds = CGRect(origin: .zero, size: size)
+            let track = Path(roundedRect: bounds.insetBy(dx: 2.5, dy: 2.5), cornerRadius: 16.5)
+            let travel = (seconds * 28).truncatingRemainder(dividingBy: 240)
+            context.stroke(track, with: .color(.white.opacity(0.87)),
+                style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 10], dashPhase: -travel))
+            for i in 0..<5 {
+                let white = Color.white.opacity(0.90 - 0.16 * Double(i))
+                context.stroke(track, with: .color(white),
+                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round, dash: [7, 233],
+                                       dashPhase: -travel * 4 + Double(i * 8)))
+            }
+            // The highlight crosses the face for a little over a second, then rests.
+            let pass = seconds.truncatingRemainder(dividingBy: 5.8) / 1.4
+            if pass < 1, !still {
+                let x = -180 + pass * (size.width + 360)
+                let sheen = Gradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: Color(rgb: 0x89DEFC).opacity(0.14), location: 0.35),
+                    .init(color: .white.opacity(0.36), location: 0.5),
+                    .init(color: .clear, location: 0.55),
+                    .init(color: Color(rgb: 0xFFACE3).opacity(0.18), location: 0.68),
+                    .init(color: .clear, location: 1)
+                ])
+                context.fill(Path(bounds), with: .linearGradient(sheen, startPoint: pt(x - 60, bounds.midY - 21),
+                                                                 endPoint: pt(x + 60, bounds.midY + 21)))
+            }
+            for (i, anchor) in [pt(0.18,0.33), pt(0.78,0.62), pt(0.82,0.38), pt(0.16,0.60)].enumerated() {
+                let shimmer = (1 + sin(seconds * 2.7 + Double(i) * 2.3)) / 2
+                let point = pt(anchor.x * size.width, anchor.y * size.height)
+                var ray = Path()
+                for index in 0..<8 {
+                    let angle = Double(index) * .pi / 4
+                    let radius = index.isMultiple(of: 2) ? 3 + 6 * shimmer : 1.3
+                    let end = pt(point.x + cos(angle) * radius, point.y + sin(angle) * radius)
+                    if index == 0 { ray.move(to: end) } else { ray.addLine(to: end) }
                 }
-                // The highlight crosses the face for a little over a second, then rests.
-                let pass = seconds.truncatingRemainder(dividingBy: 5.8) / 1.4
-                if pass < 1, !still {
-                    let x = -180 + pass * (size.width + 360)
-                    let sheen = Gradient(stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: Color(rgb: 0x89DEFC).opacity(0.14), location: 0.35),
-                        .init(color: .white.opacity(0.36), location: 0.5),
-                        .init(color: .clear, location: 0.55),
-                        .init(color: Color(rgb: 0xFFACE3).opacity(0.18), location: 0.68),
-                        .init(color: .clear, location: 1)
-                    ])
-                    context.fill(Path(bounds), with: .linearGradient(sheen, startPoint: pt(x - 60, bounds.midY - 21),
-                                                                     endPoint: pt(x + 60, bounds.midY + 21)))
-                }
-                for (i, anchor) in [pt(0.18,0.33), pt(0.78,0.62), pt(0.82,0.38), pt(0.16,0.60)].enumerated() {
-                    let shimmer = (1 + sin(seconds * 2.7 + Double(i) * 2.3)) / 2
-                    let point = pt(anchor.x * size.width, anchor.y * size.height)
-                    var ray = Path()
-                    for index in 0..<8 {
-                        let angle = Double(index) * .pi / 4
-                        let radius = index.isMultiple(of: 2) ? 3 + 6 * shimmer : 1.3
-                        let end = pt(point.x + cos(angle) * radius, point.y + sin(angle) * radius)
-                        if index == 0 { ray.move(to: end) } else { ray.addLine(to: end) }
-                    }
-                    ray.closeSubpath()
-                    context.fill(ray, with: .color(.white.opacity(0.35 + 0.60 * shimmer)))
-                }
+                ray.closeSubpath()
+                context.fill(ray, with: .color(.white.opacity(0.35 + 0.60 * shimmer)))
             }
         }
     }
@@ -354,7 +444,7 @@ private struct CardDragSurface: NSViewRepresentable {
     func updateNSView(_ view: Surface, context: Context) { view.mode = mode }
 }
 
-private extension Color {
+extension Color {
     init(rgb: UInt32) {
         self.init(.sRGB, red: Double(rgb >> 16) / 255,
                   green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)

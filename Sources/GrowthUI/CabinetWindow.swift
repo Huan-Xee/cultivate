@@ -10,6 +10,7 @@ final class CabinetWindowController: NSObject, NSWindowDelegate {
     private let display: ProgressDisplayPreferences
     private let showCard: (Species, PlantVariant?, Planter?) -> Void
     let replay = GrowthReplayWindowController()
+    var onOpenGallery: (() -> Void)?
     var onPlace: (() -> Void)?
 
     init(model: GardenModel, display: ProgressDisplayPreferences,
@@ -28,7 +29,8 @@ final class CabinetWindowController: NSObject, NSWindowDelegate {
             cabinet.contentMinSize = NSSize(width: 660, height: 490)
             cabinet.isReleasedWhenClosed = false
             cabinet.contentView = NSHostingView(rootView: CabinetView(model: model, showCard: showCard,
-                                                                      replay: replay, night: display.lighting.isNight()) { [weak self] in
+                                                                      replay: replay, night: display.lighting.isNight(),
+                                                                      onGallery: { [weak self] in self?.onOpenGallery?() }) { [weak self] in
                 guard let self else { return }
                 self.onPlace?()
             })
@@ -58,6 +60,7 @@ private struct CabinetInventory: Equatable {
     let pots: Set<Planter>
     let activePlant: Species?
     let counts: [Species: Int]
+    let mutations: Set<Species>
     let appearances: [Species: PlantVariant]
     let displays: [DisplaySpecimen]
 
@@ -70,6 +73,7 @@ private struct CabinetInventory: Equatable {
         pots = Set(Planter.allCases.filter(clock.canUse))
         activePlant = garden.active?.plant
         counts = Dictionary(uniqueKeysWithValues: garden.collection.map { ($0, garden.growthCount(for: $0)) })
+        mutations = Set(garden.collection.filter { garden.canUse(.mutation, for: $0) })
         appearances = Dictionary(uniqueKeysWithValues: garden.collection.map { ($0, garden.variant(for: $0)) })
         displays = garden.displays
     }
@@ -79,6 +83,7 @@ private struct CabinetView: View {
     let model: GardenModel
     let showCard: (Species, PlantVariant?, Planter?) -> Void
     let replay: GrowthReplayWindowController
+    let onGallery: () -> Void
     let onPlace: () -> Void
     @State private var inventory: CabinetInventory
     @State private var species: Species
@@ -90,10 +95,11 @@ private struct CabinetView: View {
     private static let pots = Dictionary(uniqueKeysWithValues: Planter.allCases.map { ($0, BotanicalDrawing(potOnly: $0)) })
 
     @MainActor init(model: GardenModel, showCard: @escaping (Species, PlantVariant?, Planter?) -> Void,
-                    replay: GrowthReplayWindowController, night: Bool, onPlace: @escaping () -> Void) {
+                    replay: GrowthReplayWindowController, night: Bool, onGallery: @escaping () -> Void, onPlace: @escaping () -> Void) {
         self.model = model
         self.showCard = showCard
         self.replay = replay
+        self.onGallery = onGallery
         self.onPlace = onPlace
         _night = State(initialValue: night)
         _inventory = State(initialValue: CabinetInventory(model.clock))
@@ -108,8 +114,12 @@ private struct CabinetView: View {
 
     private var count: Int { inventory.counts[species, default: 0] }
     private var collected: Bool { inventory.collection.contains(species) }
+    private func available(_ style: PlantVariant) -> Bool {
+        inventory.unlocked.contains(species) && (style == .mutation ? inventory.mutations.contains(species) : count >= style.requiredMaturities)
+    }
+    private var hiddenMutation: Bool { variant == .mutation && !available(.mutation) }
     private var canDisplay: Bool {
-        collected && inventory.pots.contains(pot) && count >= variant.requiredMaturities
+        collected && inventory.pots.contains(pot) && available(variant)
     }
 
     private var displayMatch: DisplaySpecimen? {
@@ -122,7 +132,8 @@ private struct CabinetView: View {
             result.append("养成熟" + previous.name + "后解锁" + species.name)
         }
         if !inventory.pots.contains(pot) { result.append("累计专注 \(pot.unlockMinutes) 分钟解锁" + pot.name) }
-        if variant.requiredMaturities > count { result.append("第 \(variant.requiredMaturities) 次养成后解锁此外观") }
+        if hiddenMutation { result.append("每次养成有 1/8 机会发现变异，第 6 次必得") }
+        else if variant.requiredMaturities > count { result.append("第 \(variant.requiredMaturities) 次养成后解锁此外观") }
         if let active = inventory.activePlant, active != species { result.append("结束本次计时后可更换植物") }
         return result
     }
@@ -154,6 +165,9 @@ private struct CabinetView: View {
                             .accessibilityAddTraits(species == plant ? .isSelected : [])
                         }
                     }
+                }
+                Button(action: onGallery) {
+                    Label("奇遇图鉴", systemImage: "sparkles").frame(maxWidth: .infinity)
                 }
                 if !inventory.displays.isEmpty {
                     Divider()
@@ -242,8 +256,17 @@ private struct CabinetView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 12)
                 .fill(night ? Color(red: 0.105, green: 0.145, blue: 0.22) : Color(red: 0.93, green: 0.94, blue: 0.88))
-            PlantCanvas(drawing: BotanicalDrawing(species, progress: 1, planter: pot, variant: variant, night: night))
-                .padding(8)
+            if hiddenMutation {
+                VStack(spacing: 12) {
+                    Image(systemName: "sparkles").font(.largeTitle)
+                    Text("还要养成至多 \(max(1, 6-count)) 次")
+                    PlantCanvas(drawing: Self.pots[pot]!, viewport: BotanicalDrawing.planterViewport)
+                        .frame(width: 100, height: 57)
+                }.foregroundStyle(night ? Color.white : accent)
+            } else {
+                PlantCanvas(drawing: BotanicalDrawing(species, progress: 1, planter: pot, variant: variant, night: night))
+                    .padding(8)
+            }
             VStack {
                 HStack {
                     Text("成熟预览").font(.caption)
@@ -265,14 +288,22 @@ private struct CabinetView: View {
                 Text("养成 \(count) 次").foregroundStyle(.secondary).font(.caption)
             }
             ForEach(PlantVariant.allCases) { style in
-                let locked = count < style.requiredMaturities || !inventory.unlocked.contains(species)
+                let locked = !available(style)
                 Button { variant = style } label: {
                     HStack(spacing: 8) {
-                        PlantCanvas(drawing: BotanicalDrawing(species, progress: 1, planter: pot, variant: style))
+                        Group {
+                            if style == .mutation && locked {
+                                Image(systemName: "sparkles").font(.title2).foregroundStyle(.secondary)
+                            } else {
+                                PlantCanvas(drawing: BotanicalDrawing(species, progress: 1, planter: pot, variant: style))
+                            }
+                        }
                             .frame(width: 46, height: 52)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(style.name(for: species)).fontWeight(.medium)
-                            if style != .original {
+                            Text(style == .mutation && locked ? "隐藏变异" : style.name(for: species)).fontWeight(.medium)
+                            if style == .mutation {
+                                Text(locked ? "养成随机发现 · 6 次保底" : "稀有变异").font(.caption).foregroundStyle(.secondary)
+                            } else if style != .original {
                                 Text("第 \(style.requiredMaturities) 次养成").font(.caption).foregroundStyle(.secondary)
                             }
                         }

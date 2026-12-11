@@ -25,42 +25,52 @@ struct GrowthReplay: Equatable {
             let canvas = PlantCanvas(drawing: drawing(at: fraction)).frame(width: size.width, height: size.height)
             let renderer = ImageRenderer(content: canvas)
             renderer.scale = 2
-            guard let image = renderer.cgImage else { throw ExportError.render }
+            guard let image = renderer.cgImage else { throw AnimatedGIF.ExportError.render }
             return image
         }
     }
 
-    private enum ExportError: LocalizedError {
+    func export(to url: URL, onProgress: @MainActor (Double) -> Void) async throws {
+        let last = Self.frameCount - 1
+        try await AnimatedGIF.write(to: url, frameCount: Self.frameCount, onProgress: onProgress) { index in
+            let fraction = Double(index) / Double(last)
+            let delay = index == last ? 1.8 : (index == 0 ? 0.45 : Self.duration / Double(last))
+            return (try frame(at: fraction), delay)
+        }
+    }
+}
+
+enum AnimatedGIF {
+    enum ExportError: LocalizedError {
         case render, encode
 
         var errorDescription: String? {
             switch self {
-            case .render: return "无法绘制成长画面。"
+            case .render: return "无法绘制导出画面。"
             case .encode: return "无法生成 GIF 动图。"
             }
         }
     }
 
-    // ImageIO encodes the transparent frames off the main actor. Only the SwiftUI snapshot
-    // of each individual frame must run on the main actor, leaving time for the focus clock.
-    func export(to url: URL, onProgress: @MainActor (Double) -> Void) async throws {
+    // ImageIO encodes each frame off the main actor, retaining only the compressed output
+    // here. A cancelled operation never replaces the file selected in the save panel.
+    static func write(to url: URL, frameCount: Int, onProgress: @MainActor (Double) -> Void,
+                      render: @MainActor (Int) throws -> (CGImage, TimeInterval)) async throws {
         try Task.checkCancellation()
         let data = NSMutableData()
-        guard let gif = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, Self.frameCount, nil)
+        guard let gif = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, frameCount, nil)
         else { throw ExportError.encode }
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        let last = Self.frameCount - 1
-        for index in 0...last {
+        for index in 0..<frameCount {
             try Task.checkCancellation()
-            let fraction = Double(index) / Double(last)
-            let image = try await frame(at: fraction)
-            let delay = index == last ? 1.8 : (index == 0 ? 0.45 : Self.duration / Double(last))
+            let (image, delay) = try await render(index)
             autoreleasepool {
                 let properties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]]
                 CGImageDestinationAddImage(gif, image, properties as CFDictionary)
             }
-            await onProgress(Double(index + 1) / Double(Self.frameCount))
+            await onProgress(Double(index + 1) / Double(frameCount))
         }
+        try Task.checkCancellation()
         guard CGImageDestinationFinalize(gif) else { throw ExportError.encode }
         try Task.checkCancellation()
         try (data as Data).write(to: url, options: .atomic)

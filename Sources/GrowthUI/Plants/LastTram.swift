@@ -50,6 +50,10 @@ extension BotanicalDrawing {
             grass = 0xA6B873
             carPaint = [0x5B3C56,0xBD5172,0x988190,0xF998AB,0xFFE5DA,0x994664,0x978E9F,0xF5D8D6,0xFFDDA8]
             stationPaint = [0x604755,0x8C536C,0xD88997,0xFFE0AD,0xFFE6C3,0xB27963,0x75948E,0xD3D4BD]
+        case .mutation:
+            grass = 0x4D5375
+            carPaint = [0x222141,0xAE2886,0x4DD3D8,0xFF478F,0xAAF9FE,0x682885,0x64DEEA,0xEEFCFF,0xFDF188]
+            stationPaint = [0x29264D,0x6F4089,0xE457C0,0x60DBED,0xE3F9FF,0x4C5194,0x559BAC,0x7CFFF7]
         case .fourth:
             grass = 0xC4DFE7
             carPaint = [0x294368,0x2E669F,0x79A3BB,0x4996CF,0xE9F9F8,0x375267,0x7297BF,0xCBF7FF,0xFFDA78]
@@ -120,6 +124,17 @@ extension BotanicalDrawing {
                 let scale = height * ease(p, delay, 0.82)
                 stamp(fir, at: pt(x, 154), cell: CGSize(width: scale * 0.83, height: scale),
                       anchor: pt(0.5,1), palette: pine)
+            }
+        }
+        if variant == .mutation {
+            for (i, x) in [49,72,105,163,184,148,61,128].enumerated() {
+                let g = ease(p, 0.43 + Double(i) * 0.037, 0.96)
+                let y = 69 + (i * 43) % 69
+                let slide = motion.sway() * (i.isMultiple(of: 2) ? 18 : -15)
+                if g > 0 {
+                    fill(Path(CGRect(x: Double(x) + slide, y: Double(y), width: g * Double(10+i*2), height: 3)),
+                         i.isMultiple(of: 2) ? 0x3DE0F2 : 0xFB559B)
+                }
             }
         }
         if built > 0 {

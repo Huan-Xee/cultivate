@@ -12,7 +12,7 @@ final class ArtworkTests: XCTestCase {
             try FileManager.default.createDirectory(at: export, withIntermediateDirectories: true)
         }
         for species in Species.allCases {
-            for variant in [PlantVariant.second, .fourth] {
+            for variant in [PlantVariant.second, .fourth, .mutation] {
                 let title = species.name + variant.name(for: species)
                 let frames = try [0.0, 0.25, 0.54, 0.88, 1.0].map { progress -> Data in
                     let bitmap = try raster(species, variant, growth: progress)
@@ -50,7 +50,7 @@ final class ArtworkTests: XCTestCase {
     }
 
     @MainActor
-    func testThreeSilhouettesAndTapMotionsForEverySpecies() throws {
+    func testAllSilhouettesAndTapMotionsForEverySpecies() throws {
         for species in Species.allCases {
             var silhouettes = Set<Data>()
             for variant in PlantVariant.allCases {
@@ -68,7 +68,7 @@ final class ArtworkTests: XCTestCase {
                 }
                 silhouettes.insert(shape)
             }
-            XCTAssertEqual(silhouettes.count, 3, species.name)
+            XCTAssertEqual(silhouettes.count, PlantVariant.allCases.count, species.name)
         }
     }
 

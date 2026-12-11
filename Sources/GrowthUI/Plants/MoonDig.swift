@@ -103,7 +103,16 @@ extension BotanicalDrawing {
         switch variant {
         case .original: minerals = [:]
         case .second: minerals = LunarSpecimen.amber
+        case .mutation:
+            minerals = [0x856F75:0x681F44,0xB59A85:0xDC5B54,0xE7CBA0:0xFF9961,0xFFF0C6:0xFFF6B0,
+                        0xA6A8B5:0xA24457,0xC2C1BA:0xDB745F]
         case .fourth: minerals = LunarSpecimen.crystal
+        }
+        if variant == .mutation {
+            let g = ease(p, 0.26, 0.89)
+            let planet = PixelStamp(["....1111....","..11333311..",".1333344331.","133322233331","122222222331","111111222221","122332111111",".1222222221.","..11222211..","....1111...."])
+            stamp(planet, at: pt(66,91 - 50 * g - motion.pulse * 8), cell: CGSize(width: g*4,height: g*4),
+                  anchor: pt(0.5,0.5), palette: [0x81354D,0xD95848,0xFB955F,0xFFCC8D])
         }
         let lifted = 0.12 + 0.88 * ease(p, 0, 0.52)
         let transform = CGAffineTransform(translationX: 120, y: 197)

@@ -23,6 +23,10 @@ extension BotanicalDrawing {
             bellStem(p, bend: pt(96, 1), tip: pt(184, 59), tint: [0x6D9188,0xAAC7B0,0xDEE9CD,0xFFFBE4,0xFFFEF4])
         case .second:
             bellStem(p, bend: pt(134, -14), tip: pt(53, 69), tint: [0x985878,0xCA809B,0xEFA8B0,0xFFD3D5,0xFFF2DF])
+        case .mutation:
+            let amber: [UInt32] = [0x8E4636,0xC57139,0xF7A137,0xFFE179,0xFFFAC7]
+            bellStem(p, bend: pt(68,9), tip: pt(158,62), tint: amber)
+            bellStem(ease(p,0.14,1), bend: pt(152,60), tip: pt(188,119), tint: amber)
         case .fourth:
             let tint: [UInt32] = [0x4C7197,0x79AFCA,0xA2DFEC,0xDAFAFF,0xFFFEFF]
             bellStem(max(0, (p - 0.12) / 0.88), bend: pt(105, 31), tip: pt(45, 85), tint: tint)

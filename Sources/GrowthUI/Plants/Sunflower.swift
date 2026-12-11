@@ -58,6 +58,10 @@ extension BotanicalDrawing {
             tip = pt(79 - 13 * nod,72 + 6 * abs(nod))
             petals = [0x943436,0xC34C2A,0xED7739,0xFFB659,0x47272A,0x643330,0xC6673C,0x96402B]
             tilt = -0.38
+        case .mutation:
+            tip = pt(119 + 11 * nod,76 - 6 * motion.pulse)
+            petals = [0x6A2C56,0xB03C52,0xFF704D,0xFFD667,0x221F42,0x3B2855,0x9C4971,0x644077]
+            tilt = -0.09
         case .fourth:
             tip = pt(155 + 13 * nod,65 + 9 * abs(nod))
             petals = [0x3B4E84,0x4B7CB3,0x70B7DA,0xAAE8F4,0x574062,0x916172,0xFFDA8B,0xD8905E]

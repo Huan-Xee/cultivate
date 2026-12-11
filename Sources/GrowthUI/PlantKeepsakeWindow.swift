@@ -7,6 +7,7 @@ import SwiftUI
 final class PlantKeepsakeWindowController: NSObject, NSWindowDelegate {
     private let model: GardenModel
     private(set) var window: NSWindow?
+    private var exporter: CardExportSession?
     private var observation: AnyCancellable?
 
     init(model: GardenModel) { self.model = model }
@@ -18,10 +19,19 @@ final class PlantKeepsakeWindowController: NSObject, NSWindowDelegate {
     func show(_ species: Species, variant: PlantVariant?, planter: Planter?) {
         guard let card = model.garden.keepsake(for: species) else { return }
         let window = self.window ?? makeWindow()
+        guard window.attachedSheet == nil else { window.makeKeyAndOrderFront(nil); return }
+        exporter?.cancel()
+        let session = CardExportSession(window: window)
+        exporter = session
         let close: () -> Void = { [weak window] in window?.close() }
+        let customize: (CardPersonalization) -> Void = { [weak model] details in
+            model?.customizeCard(species, details: details)
+        }
         let host = NSHostingView(rootView: PlantKeepsakeCard(keepsake: card,
                                                             variant: variant ?? model.garden.variant(for: species),
-                                                            planter: planter ?? model.garden.planter, onClose: close))
+                                                            planter: planter ?? model.garden.planter,
+                                                            details: model.garden.cardDetails?[species] ?? CardPersonalization(),
+                                                            onCustomize: customize, exporter: session, onClose: close))
         host.sizingOptions = []
         window.contentView = host
         (window as? KeepsakeWindow)?.keepOnDesktop()
@@ -29,13 +39,14 @@ final class PlantKeepsakeWindowController: NSObject, NSWindowDelegate {
             let selected = variant.flatMap { clock.garden.canUse($0, for: species) ? $0 : nil }
             let pot = planter.flatMap { clock.canUse($0) ? $0 : nil }
             return (clock.garden.keepsake(for: species), selected ?? clock.garden.variant(for: species),
-                    pot ?? clock.garden.planter)
+                    pot ?? clock.garden.planter, clock.garden.cardDetails?[species] ?? CardPersonalization())
         }.removeDuplicates(by: ==).dropFirst()
-            .sink { [weak host] record, variant, pot in
+            .sink { [weak host] record, variant, pot, details in
                 guard let record else { close(); return }
                 guard let host else { return }
                 host.rootView = PlantKeepsakeCard(keepsake: record, variant: variant, planter: pot,
-                                                  animationPaused: host.rootView.animationPaused, onClose: close)
+                                                  animationPaused: host.rootView.animationPaused, details: details,
+                                                  onCustomize: customize, exporter: session, onClose: close)
             }
         window.title = species.name + " · 纪念卡"
         window.setAccessibilityTitle(window.title)
@@ -66,6 +77,8 @@ final class PlantKeepsakeWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        exporter?.cancel()
+        exporter = nil
         observation = nil
         window?.contentView = nil
     }
@@ -93,6 +106,18 @@ final class KeepsakeWindow: NSPanel {
     override func cancelOperation(_ sender: Any?) { close() }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let editor = firstResponder as? NSTextView, editor.isEditable {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "a": editor.selectAll(self)
+            case "c": editor.copy(self)
+            case "x": editor.cut(self)
+            case "v": editor.paste(self)
+            case "z": editor.undoManager?.undo()
+            default: return super.performKeyEquivalent(with: event)
+            }
+            return true
+        }
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            event.charactersIgnoringModifiers == "w" {
             close()

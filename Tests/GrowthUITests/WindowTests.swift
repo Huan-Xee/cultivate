@@ -189,8 +189,27 @@ final class WindowTests: XCTestCase {
         let origin = plant.panel.frame.origin
         let shelf = plant.controls
         try await Task.sleep(for: .milliseconds(200))
-        let tabs = try await shelf.textLocations("我的花盆")
-        try shelf.clickTestPoint(XCTUnwrap(tabs.first))
+        if let path = ProcessInfo.processInfo.environment["GROWTH_PREVIEWS"] {
+            let bitmap = NSBitmapImageRep(cgImage: try await shelf.ownWindowImage())
+            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path).appendingPathComponent("controls.png"))
+        }
+        // Prefer the actual AppKit segment. Translucent backgrounds can change Vision's OCR results.
+        func planterTab(_ view: NSView) -> CGPoint? {
+            if let picker = view as? NSSegmentedControl, picker.segmentCount == 2,
+               picker.label(forSegment: 1) == "我的花盆" {
+                return picker.convert(CGPoint(x: picker.bounds.width * 0.75, y: picker.bounds.midY), to: nil)
+            }
+            for child in view.subviews {
+                if let tab = planterTab(child) { return tab }
+            }
+            return nil
+        }
+        if let content = shelf.contentView, let tab = planterTab(content) {
+            try shelf.clickTestPoint(tab)
+        } else {
+            let tabs = try await shelf.textLocations("我的花盆")
+            try shelf.clickTestPoint(XCTUnwrap(tabs.first))
+        }
         try await Task.sleep(for: .milliseconds(200))
         for pot in Array(Planter.allCases.dropFirst()) + [.terracotta] {
             let name = String(pot.name.prefix(2))

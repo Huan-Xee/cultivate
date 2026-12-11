@@ -45,14 +45,15 @@ struct GardenNotificationMessage {
 
     // Fold events earned on the same timer tick into one banner, respecting each switch.
     @MainActor static func make(for events: [GardenMilestone], preferences: NotificationPreferences,
-                                growthCount: (Species) -> Int = { _ in 0 }) -> Self? {
+                                newMutations: Set<Species> = [], growthCount: (Species) -> Int = { _ in 0 }) -> Self? {
         let enabled = events.filter { $0.isEnabled(in: preferences) }
         guard let first = enabled.first else { return nil }
         let others = enabled.dropFirst()
         var details = others.map(\.headline)
         if case .plantMatured(let plant) = first {
+            if newMutations.contains(plant) { details.insert("发现隐藏变异「" + plant.mutationName + "」", at: 0) }
             let count = growthCount(plant)
-            if let variant = PlantVariant.allCases.first(where: { $0 != .original && $0.requiredMaturities == count }) {
+            if let variant = PlantVariant.allCases.first(where: { $0 != .original && $0 != .mutation && $0.requiredMaturities == count }) {
                 details.insert("解锁「\(variant.name(for: plant))」外观和「\(KeepsakeGrade(growthCount: count).name)」闪卡", at: 0)
             }
         }
@@ -108,7 +109,7 @@ final class GardenNotifications: NSObject, ObservableObject, UNUserNotificationC
     private let center: (any GardenNotificationDelivery)?
     private var checkingPermission = false
     private var shouldRequest = false
-    private var waitingForPermission = [[GardenMilestone]]()
+    private var waitingForPermission = [([GardenMilestone], Set<Species>)]()
 
     override convenience init() {
         // UNUserNotificationCenter requires a bundled application. Keep swift run usable too.
@@ -138,13 +139,13 @@ final class GardenNotifications: NSObject, ObservableObject, UNUserNotificationC
         }
     }
 
-    func receive(_ events: [GardenMilestone]) {
+    func receive(_ events: [GardenMilestone], newMutations: Set<Species> = []) {
         let enabled = events.filter { $0.isEnabled(in: preferences) }
         guard center != nil, !enabled.isEmpty else { return }
         if permission == .allowed {
-            deliver(enabled)
+            deliver(enabled, mutations: newMutations)
         } else {
-            waitingForPermission.append(enabled)
+            waitingForPermission.append((enabled, newMutations))
             checkPermission(requestIfNeeded: true)
         }
     }
@@ -170,14 +171,14 @@ final class GardenNotifications: NSObject, ObservableObject, UNUserNotificationC
             let waiting = waitingForPermission
             waitingForPermission.removeAll()
             if status == .allowed {
-                for events in waiting { deliver(events) }
+                for (events, mutations) in waiting { deliver(events, mutations: mutations) }
             }
         }
     }
 
-    private func deliver(_ events: [GardenMilestone]) {
+    private func deliver(_ events: [GardenMilestone], mutations: Set<Species>) {
         guard let message = GardenNotificationMessage.make(for: events, preferences: preferences,
-                                                           growthCount: growthCount) else { return }
+                                                           newMutations: mutations, growthCount: growthCount) else { return }
         let content = UNMutableNotificationContent()
         content.title = message.title
         content.body = message.body

@@ -141,10 +141,19 @@ public struct Garden: Codable, Equatable {
     public fileprivate(set) var growth: [Species: TimeInterval] = [:]
     fileprivate var selectedVariants: [Species: PlantVariant]?
     fileprivate var displaySpecimens: [DisplaySpecimen]?
+    public fileprivate(set) var cardDetails: [Species: CardPersonalization]?
+    public fileprivate(set) var discoveryDates: [String: Date]?
     public var displays: [DisplaySpecimen] { displaySpecimens ?? [] }
 
     public func canUse(_ variant: PlantVariant, for species: Species) -> Bool {
-        unlocked.contains(species) && growthCount(for: species) >= variant.requiredMaturities
+        guard unlocked.contains(species) else { return false }
+        return growthCount(for: species) >= variant.requiredMaturities ||
+            (variant == .mutation && collection.contains(species) && discoveryDates?["mutation." + species.rawValue] != nil)
+    }
+
+    fileprivate mutating func discover(_ key: String, at date: Date) {
+        if discoveryDates == nil { discoveryDates = [:] }
+        if discoveryDates?[key] == nil { discoveryDates?[key] = date }
     }
 
     public func variant(for species: Species) -> PlantVariant {
@@ -261,6 +270,23 @@ public struct GardenClock {
     public var running: Bool { anchor != nil }
     public var focusSeconds: TimeInterval { finishedSeconds + (garden.active?.elapsed ?? 0) }
 
+    public mutating func customizeCard(_ plant: Species, details: CardPersonalization) {
+        guard garden.collection.contains(plant) else { return }
+        if garden.cardDetails == nil { garden.cardDetails = [:] }
+        garden.cardDetails?[plant] = details
+    }
+
+    public mutating func meet(_ visitor: GardenVisitor, at date: Date = Date()) {
+        garden.discover("visitor." + visitor.rawValue, at: date)
+    }
+
+    @discardableResult
+    public mutating func discover(_ secret: GardenSecret, at date: Date = Date()) -> Bool {
+        guard garden.activeSecrets.contains(secret) else { return false }
+        garden.discover("secret." + secret.rawValue, at: date)
+        return true
+    }
+
     public func canUse(_ planter: Planter) -> Bool {
         focusSeconds >= planter.unlockSeconds
     }
@@ -354,7 +380,15 @@ public struct GardenClock {
         if let growth = garden.growingSeconds(for: plant), growth >= GrowthConfig.cycle(plant) {
             // A delayed tick can straddle midnight. Date the actual crossing within this running interval.
             let overshoot = min(seconds, (growth - GrowthConfig.cycle(plant)) / rate)
-            milestones = garden.recordMaturity(of: plant, at: date.addingTimeInterval(-overshoot))
+            let crossed = date.addingTimeInterval(-overshoot)
+            let hadMutation = garden.canUse(.mutation, for: plant)
+            milestones = garden.recordMaturity(of: plant, at: crossed)
+            // The session UUID is randomly generated when timing starts and survives a restart.
+            // A delayed checkpoint, pause or reload cannot reroll a completed maturity.
+            if !hadMutation, let session = garden.active,
+               MutationDraw.wins(count: garden.growthCount(for: plant), ticket: session.id.uuid.0) {
+                garden.discover("mutation." + plant.rawValue, at: crossed)
+            }
         }
         for planter in Planter.allCases where previousFocus < planter.unlockSeconds && canUse(planter) {
             milestones.append(.planterUnlocked(planter))
@@ -445,6 +479,8 @@ public struct GardenFile {
         }
         guard garden.unlocked.contains(.pothos), garden.unlocked.contains(garden.selected),
               garden.collection.isSubset(of: garden.unlocked), clock.canUse(garden.planter),
+              (garden.cardDetails ?? [:]).keys.allSatisfy(garden.collection.contains),
+              (garden.discoveryDates ?? [:]).allSatisfy({ garden.validDiscovery($0.key) && $0.value.timeIntervalSinceReferenceDate.isFinite }),
               sessions.allSatisfy({ $0.hasValidDailyFocus && garden.unlocked.contains($0.plant) }),
               Set(sessions.map(\.id)).count == sessions.count, clock.focusSeconds < Double(Int.max),
               garden.growth.values.allSatisfy({ $0.isFinite && $0 >= 0 }),
