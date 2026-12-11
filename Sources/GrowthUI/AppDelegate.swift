@@ -12,6 +12,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     private var status: NSStatusItem!
     private let menu = NSMenu()
     private var settingsWindow: AppSettingsWindow?
+    private var focusCalendar: FocusCalendarWindowController?
     private var updateAction: NSMenuItem!
     private var updateIndicator: AnyCancellable?
     private var heading: NSMenuItem!
@@ -38,6 +39,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         let folder = "Growth"
         #endif
         model = GardenModel(file: GardenFile(url: support.appendingPathComponent(folder).appendingPathComponent("garden.json")))
+        notifications.growthCount = { [weak model] species in model?.garden.growthCount(for: species) ?? 0 }
         model.onTimerStarted = { [weak notifications] in notifications?.requestPermissionIfNeeded() }
         model.onMilestones = { [weak notifications] in notifications?.receive($0) }
         plant = PlantPanel(model: model, preferences: preferences)
@@ -71,6 +73,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         endAction = add("结束计时", to: menu, action: #selector(finish))
         menu.addItem(.separator())
         add("打开收藏柜…", to: menu, action: #selector(openCabinet))
+        add("专注日历…", to: menu, action: #selector(openCalendar))
         let collection = add("我的植物", to: menu, action: nil)
         collection.isEnabled = true
         let choices = NSMenu()
@@ -178,9 +181,15 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     }
     @objc private func visibility() { plant.toggleVisibility() }
     @objc private func openCabinet() { plant.controls.dismiss(); plant.cabinet.show() }
+    @objc private func openCalendar() {
+        plant.controls.dismiss()
+        if focusCalendar == nil { focusCalendar = FocusCalendarWindowController(model: model) }
+        focusCalendar?.show()
+    }
     @objc private func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = AppSettingsWindow(notifications: notifications, display: preferences.progressDisplay, updates: updates)
+            settingsWindow = AppSettingsWindow(notifications: notifications, display: preferences.progressDisplay,
+                                               updates: updates, model: model)
         }
         notifications.refreshPermission()
         NSApp.activate()
@@ -197,6 +206,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     @objc private func quit() { NSApp.terminate(nil) }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        focusCalendar?.close()
         model.shutdown()
         plant.shutdown()
     }

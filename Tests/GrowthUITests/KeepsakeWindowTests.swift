@@ -187,7 +187,7 @@ extension NSWindow {
 
     // Read only this test process's panel. No system-wide accessibility or input privileges are needed.
     @available(macOS 14.4, *)
-    func textLocations(_ text: String) async throws -> [CGPoint] {
+    func ownWindowImage() async throws -> CGImage {
         let windows = try await SCShareableContent.currentProcess.windows
         let target = try XCTUnwrap(windows.first { $0.windowID == self.windowNumber })
         let size = frame.size
@@ -197,8 +197,14 @@ extension NSWindow {
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true
         config.includeChildWindows = false
-        let image = try await SCScreenshotManager.captureImage(
+        return try await SCScreenshotManager.captureImage(
             contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: config)
+    }
+
+    @available(macOS 14.4, *)
+    func textLocations(_ text: String) async throws -> [CGPoint] {
+        let image = try await ownWindowImage()
+        let size = frame.size
         let recognition = VNRecognizeTextRequest()
         recognition.recognitionLanguages = ["zh-Hans", "en-US"]
         recognition.customWords = [text]

@@ -12,16 +12,31 @@ final class PlantKeepsakeWindowController: NSObject, NSWindowDelegate {
     init(model: GardenModel) { self.model = model }
 
     func show(_ species: Species) {
+        show(species, variant: nil, planter: nil)
+    }
+
+    func show(_ species: Species, variant: PlantVariant?, planter: Planter?) {
         guard let card = model.garden.keepsake(for: species) else { return }
         let window = self.window ?? makeWindow()
         let close: () -> Void = { [weak window] in window?.close() }
-        let host = NSHostingView(rootView: PlantKeepsakeCard(keepsake: card, onClose: close))
+        let host = NSHostingView(rootView: PlantKeepsakeCard(keepsake: card,
+                                                            variant: variant ?? model.garden.variant(for: species),
+                                                            planter: planter ?? model.garden.planter, onClose: close))
         host.sizingOptions = []
         window.contentView = host
         (window as? KeepsakeWindow)?.keepOnDesktop()
-        observation = model.$clock.compactMap { $0.garden.keepsake(for: species) }
-            .removeDuplicates().dropFirst()
-            .sink { [weak host] record in host?.rootView = PlantKeepsakeCard(keepsake: record, onClose: close) }
+        observation = model.$clock.map { clock in
+            let selected = variant.flatMap { clock.garden.canUse($0, for: species) ? $0 : nil }
+            let pot = planter.flatMap { clock.canUse($0) ? $0 : nil }
+            return (clock.garden.keepsake(for: species), selected ?? clock.garden.variant(for: species),
+                    pot ?? clock.garden.planter)
+        }.removeDuplicates(by: ==).dropFirst()
+            .sink { [weak host] record, variant, pot in
+                guard let record else { close(); return }
+                guard let host else { return }
+                host.rootView = PlantKeepsakeCard(keepsake: record, variant: variant, planter: pot,
+                                                  animationPaused: host.rootView.animationPaused, onClose: close)
+            }
         window.title = species.name + " · 纪念卡"
         window.setAccessibilityTitle(window.title)
         NSApp.activate()
@@ -45,7 +60,15 @@ final class PlantKeepsakeWindowController: NSObject, NSWindowDelegate {
         return panel
     }
 
-    func windowWillClose(_ notification: Notification) { observation = nil }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let window, let host = window.contentView as? NSHostingView<PlantKeepsakeCard> else { return }
+        host.rootView.animationPaused = !window.occlusionState.contains(.visible)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        observation = nil
+        window?.contentView = nil
+    }
 
     @objc private func desktopChanged() { (window as? KeepsakeWindow)?.keepOnDesktop() }
 }

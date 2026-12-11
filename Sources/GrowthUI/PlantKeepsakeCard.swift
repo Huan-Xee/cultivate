@@ -14,22 +14,66 @@ struct KeepsakeTilt: Equatable {
     }
 }
 
+enum KeepsakeGrade: Int {
+    case dew = 1, gold, starlight
+
+    init(growthCount: Int) {
+        switch growthCount {
+        case 4...: self = .starlight
+        case 2...: self = .gold
+        default: self = .dew
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .dew: return "初露"
+        case .gold: return "流金"
+        case .starlight: return "星辉"
+        }
+    }
+}
+
 struct PlantKeepsakeCard: View {
     static let size = CGSize(width: 368, height: 440)
     let keepsake: PlantKeepsake
+    var variant: PlantVariant = .original
+    var planter: Planter = .terracotta
+    var animationPaused = false
     var onClose: (() -> Void)?
     @State private var tilt = KeepsakeTilt()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
-    private var dark: Bool { scheme == .dark }
-    private var paper: Color { dark ? Color(rgb: 0x1A302C) : Color(rgb: 0xF6F4E8) }
-    private var ink: Color { dark ? Color(rgb: 0xFCF6DB) : Color(rgb: 0x223F35) }
-    private var detail: Color { dark ? Color(rgb: 0xBBCEC0) : Color(rgb: 0x4E6859) }
+    private var grade: KeepsakeGrade { KeepsakeGrade(growthCount: keepsake.growthCount) }
+    private var dark: Bool { grade == .starlight || scheme == .dark }
+    private var paper: Color {
+        switch grade {
+        case .dew: return Color(rgb: dark ? 0x1A302C : 0xF6F4E8)
+        case .gold: return Color(rgb: dark ? 0x372614 : 0xFFF2D7)
+        case .starlight: return Color(rgb: 0x1C1934)
+        }
+    }
+    private var ink: Color {
+        if dark { return Color(rgb: 0xFCF6DB) }
+        return Color(rgb: grade == .gold ? 0x582F15 : 0x223F35)
+    }
+    private var detail: Color {
+        switch grade {
+        case .dew: return Color(rgb: dark ? 0xBBCEC0 : 0x4E6859)
+        case .gold: return Color(rgb: dark ? 0xF6D397 : 0x874D1D)
+        case .starlight: return Color(rgb: 0xC8C9FB)
+        }
+    }
     private var foil: LinearGradient {
         let offset = reduceMotion ? 0 : tilt.yaw / 40 + tilt.pitch / 75
-        return LinearGradient(colors: [Color(rgb: 0x728D80), Color(rgb: 0xF4DFBA), Color(rgb: 0xA1D8CC),
-                                        Color(rgb: 0xC4B7DB), Color(rgb: 0xF9F1CD), Color(rgb: 0x85AD99)],
+        let tones: [UInt32]
+        switch grade {
+        case .dew: tones = [0x728D80, 0xF4DFBA, 0xA1D8CC, 0xC4B7DB, 0xF9F1CD, 0x85AD99]
+        case .gold: tones = [0x985724, 0xFFE698, 0xD48A37, 0xFFF7CC, 0xE9B45D, 0xAE6324]
+        case .starlight: tones = [0x74E2FF, 0x6C66DC, 0xEE9BD1, 0xFFDB9B, 0x9780EA, 0x73DDE0]
+        }
+        return LinearGradient(colors: tones.map { Color(rgb: $0) },
                               startPoint: UnitPoint(x: -0.1 + offset, y: 0.1), endPoint: UnitPoint(x: 1 + offset, y: 0.8))
     }
 
@@ -49,6 +93,15 @@ struct PlantKeepsakeCard: View {
                 Label("生长纪念卡", systemImage: "leaf")
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(detail)
                 Spacer()
+                HStack(spacing: 3) {
+                    ForEach(0..<grade.rawValue, id: \.self) { _ in
+                        Image(systemName: "sparkle").font(.system(size: 10))
+                    }
+                    Text(grade.name).font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(detail)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("闪卡 \(grade.rawValue) 级，" + grade.name)
                 if let onClose {
                     Button(action: onClose) {
                         Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
@@ -59,14 +112,20 @@ struct PlantKeepsakeCard: View {
             }
             .frame(height: 24)
             .background(CardDragSurface(mode: .moveWindow).help("拖动标题可移动纪念卡"))
-            Text(keepsake.species.name)
-                .font(.system(size: 32, weight: .semibold, design: .serif))
-                .accessibilityAddTraits(.isHeader)
-                .padding(.top, 3).padding(.bottom, 9)
+            HStack(alignment: .firstTextBaseline) {
+                Text(keepsake.species.name)
+                    .font(.system(size: 32, weight: .semibold, design: .serif))
+                    .accessibilityAddTraits(.isHeader)
+                if variant != .original {
+                    Spacer()
+                    Text(variant.name(for: keepsake.species)).font(.callout).foregroundStyle(detail)
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.72).padding(.top, 3).padding(.bottom, 9)
 
             specimenField
                 .overlay {
-                    PlantCanvas(drawing: BotanicalDrawing(keepsake.species, progress: 1))
+                    PlantCanvas(drawing: BotanicalDrawing(keepsake.species, progress: 1, planter: planter, variant: variant))
                         .frame(width: 175, height: 193)
                 }
                 .frame(maxWidth: .infinity)
@@ -94,6 +153,12 @@ struct PlantKeepsakeCard: View {
         .background(paper, in: shape)
         .overlay { shape.strokeBorder(foil, lineWidth: 4).allowsHitTesting(false) }
         .overlay { shape.inset(by: 6).strokeBorder(detail.opacity(0.3), lineWidth: 0.7).allowsHitTesting(false) }
+        .overlay {
+            if grade == .starlight {
+                StarlightFoil(still: reduceMotion || animationPaused)
+                    .clipShape(shape).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .overlay {
             CardDragSurface(mode: .tilt { translation in
                 if let translation {
@@ -138,9 +203,18 @@ struct PlantKeepsakeCard: View {
             let offset = reduceMotion ? 0 : tilt.yaw * 6 - tilt.pitch * 2
             let start = CGPoint(x: -45 + offset, y: 0)
             let end = CGPoint(x: size.width + 45 + offset, y: size.height * 0.68)
-            let colors = dark ? [0x25483F, 0x50665A, 0x344953, 0x313E48]
+            let colors: [UInt32]
+            switch grade {
+            case .dew:
+                colors = dark ? [0x25483F, 0x50665A, 0x344953, 0x313E48]
                               : [0xC0CDD0, 0xDAE4CA, 0xF9E9BD, 0xCCD9CF, 0xDDCFE0]
-            context.fill(field, with: .linearGradient(Gradient(colors: colors.map { Color(rgb: UInt32($0)) }),
+            case .gold:
+                colors = dark ? [0x66421E, 0xB47D3E, 0x73432D, 0x4D301D]
+                              : [0xCF8543, 0xFBD792, 0xFFEEBD, 0xE6AA5B, 0xB86334]
+            case .starlight:
+                colors = [0x142840, 0x28516A, 0x494B88, 0x4C2F63, 0x281F4F]
+            }
+            context.fill(field, with: .linearGradient(Gradient(colors: colors.map { Color(rgb: $0) }),
                                                         startPoint: start, endPoint: end))
             // Guilloché lines near the edges and a thin foil medallion behind the specimen.
             var lines = Path()
@@ -158,6 +232,13 @@ struct PlantKeepsakeCard: View {
             context.fill(Path(ellipseIn: disc), with: .color(paper.opacity(0.26)))
             context.stroke(Path(ellipseIn: disc), with: .color(.white.opacity(0.66)), lineWidth: 1)
             context.stroke(Path(ellipseIn: disc.insetBy(dx: -3, dy: -3)), with: .color(detail.opacity(0.3)), lineWidth: 0.6)
+            if grade != .dew {
+                let engraving = Path(ellipseIn: disc.insetBy(dx: -8, dy: -8))
+                context.stroke(engraving, with: .color(.white.opacity(0.67)),
+                               style: StrokeStyle(lineWidth: 3, dash: [0.8, 4.3], dashPhase: offset / 8))
+                context.stroke(Path(ellipseIn: disc.insetBy(dx: -12, dy: -12)),
+                               with: .color(.white.opacity(0.5)), lineWidth: 0.8)
+            }
             for (x, y, r) in [(0.13, 0.70, 4.8), (0.84, 0.23, 6.0), (0.89, 0.28, 2.3)] {
                 let cx = size.width * x, cy = size.height * y
                 var star = Path()
@@ -170,6 +251,58 @@ struct PlantKeepsakeCard: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Only this thin overlay is redrawn as time passes. The illustration and type stay cached.
+private struct StarlightFoil: View {
+    let still: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still)) { timeline in
+            let seconds = still ? 0 : timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                let bounds = CGRect(origin: .zero, size: size)
+                let track = Path(roundedRect: bounds.insetBy(dx: 2.5, dy: 2.5), cornerRadius: 16.5)
+                let travel = (seconds * 28).truncatingRemainder(dividingBy: 240)
+                context.stroke(track, with: .color(.white.opacity(0.87)),
+                    style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 10], dashPhase: -travel))
+                for i in 0..<5 {
+                    let white = Color.white.opacity(0.90 - 0.16 * Double(i))
+                    context.stroke(track, with: .color(white),
+                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round, dash: [7, 233],
+                                           dashPhase: -travel * 4 + Double(i * 8)))
+                }
+                // The highlight crosses the face for a little over a second, then rests.
+                let pass = seconds.truncatingRemainder(dividingBy: 5.8) / 1.4
+                if pass < 1, !still {
+                    let x = -180 + pass * (size.width + 360)
+                    let sheen = Gradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: Color(rgb: 0x89DEFC).opacity(0.14), location: 0.35),
+                        .init(color: .white.opacity(0.36), location: 0.5),
+                        .init(color: .clear, location: 0.55),
+                        .init(color: Color(rgb: 0xFFACE3).opacity(0.18), location: 0.68),
+                        .init(color: .clear, location: 1)
+                    ])
+                    context.fill(Path(bounds), with: .linearGradient(sheen, startPoint: pt(x - 60, bounds.midY - 21),
+                                                                     endPoint: pt(x + 60, bounds.midY + 21)))
+                }
+                for (i, anchor) in [pt(0.18,0.33), pt(0.78,0.62), pt(0.82,0.38), pt(0.16,0.60)].enumerated() {
+                    let shimmer = (1 + sin(seconds * 2.7 + Double(i) * 2.3)) / 2
+                    let point = pt(anchor.x * size.width, anchor.y * size.height)
+                    var ray = Path()
+                    for index in 0..<8 {
+                        let angle = Double(index) * .pi / 4
+                        let radius = index.isMultiple(of: 2) ? 3 + 6 * shimmer : 1.3
+                        let end = pt(point.x + cos(angle) * radius, point.y + sin(angle) * radius)
+                        if index == 0 { ray.move(to: end) } else { ray.addLine(to: end) }
+                    }
+                    ray.closeSubpath()
+                    context.fill(ray, with: .color(.white.opacity(0.35 + 0.60 * shimmer)))
+                }
+            }
+        }
     }
 }
 

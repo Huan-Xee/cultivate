@@ -8,6 +8,22 @@ private func ink(_ hex: UInt32) -> Color {
           blue: Double(hex & 255) / 255, opacity: 1)
 }
 
+private func moonlight(_ hex: UInt32) -> Color {
+    switch hex {
+    case 0xFFF3B0, 0xFFCE7D, 0xFFDC76, 0xFFB75F, 0xFFF9AD, 0xFFCA65, 0xFFF5AA, 0xFFFEEA:
+        return ink(hex)
+    default: break
+    }
+    let red = Double(hex >> 16) / 255
+    let green = Double((hex >> 8) & 255) / 255
+    let blue = Double(hex & 255) / 255
+    // Keep ivory petal edges luminous as shadows turn indigo.
+    let highlight = max(0, min(red, green, blue) - 0.70)
+    return Color(.sRGB, red: 0.69 * red + 0.04 + 0.46 * highlight,
+                 green: 0.80 * green + 0.03 + 0.45 * highlight,
+                 blue: min(1, 0.92 * blue + 0.14), opacity: 1)
+}
+
 func ease(_ value: Double, _ start: Double, _ end: Double) -> Double {
     let t = min(1, max(0, (value - start) / (end - start)))
     return t * t * (3 - 2 * t)
@@ -31,14 +47,20 @@ struct BotanicalDrawing {
     static let planterViewport = CGRect(x: 54, y: 184, width: 132, height: 75)
     private struct Mark {
         let path: Path
-        let color: Color
+        let color: UInt32
+        let opacity: Double
     }
     private var marks = [Mark]()
     private var foliage = 0..<0
     private(set) var motion = SpecimenMotion()
+    private(set) var variant = PlantVariant.original
+    private(set) var night = false
+    private var fireflies = [CGPoint]()
 
     init(_ species: Species, progress: Double, planter: Planter = .terracotta, tramLight: Double = 0,
-         motion: SpecimenMotion = SpecimenMotion()) {
+         motion: SpecimenMotion = SpecimenMotion(), variant: PlantVariant = .original, night: Bool = false) {
+        self.variant = variant
+        self.night = night
         if progress >= 1 { self.motion = motion }
         soil(planter)
         let start = marks.count
@@ -47,7 +69,9 @@ struct BotanicalDrawing {
         body(planter)
     }
 
-    init(plantOnly species: Species, progress: Double) {
+    init(plantOnly species: Species, progress: Double, variant: PlantVariant = .original, night: Bool = false) {
+        self.variant = variant
+        self.night = night
         grow(species, progress: progress)
         foliage = 0..<marks.count
     }
@@ -61,10 +85,13 @@ struct BotanicalDrawing {
     init(layer: (inout BotanicalDrawing) -> Void) { layer(&self) }
 
     /// Intersect the artwork itself so uncovered pixels share the desktop hit-test geometry.
-    mutating func overlay(_ layer: BotanicalDrawing, transform: CGAffineTransform, through opening: Path? = nil) {
+    mutating func overlay(_ layer: BotanicalDrawing, transform: CGAffineTransform, through opening: Path? = nil,
+                          palette: [UInt32: UInt32] = [:]) {
         for mark in layer.marks {
             let path = opening.map { mark.path.intersection($0) } ?? mark.path
-            if !path.isEmpty { marks.append(Mark(path: path.applying(transform), color: mark.color)) }
+            if !path.isEmpty {
+                fill(path.applying(transform), palette[mark.color] ?? mark.color, opacity: mark.opacity)
+            }
         }
     }
 
@@ -83,6 +110,16 @@ struct BotanicalDrawing {
         case .moonDig: moonDig(min(1, max(0, progress)))
         case .lilyOfTheValley: lilyOfTheValley(p)
         case .nightBloom: nightBloom(p)
+        }
+        if night, !species.isDiorama {
+            let rise = ease(p, 0.16, 0.95)
+            // The insects are lights only and never extend the mouse hit area.
+            for (i, location) in [pt(42, 112), pt(192, 137), pt(71, 54), pt(176, 32)].enumerated()
+            where rise > Double(i) * 0.19 {
+                let flutter = motion.sway(after: Double(i) * 0.1)
+                fireflies.append(pt(120 + (location.x - 120) * rise + 10 * flutter,
+                                     183 + (location.y - 183) * rise - 12 * motion.pulse))
+            }
         }
     }
 
@@ -117,8 +154,18 @@ struct BotanicalDrawing {
     }
 
     func draw(in context: GraphicsContext) {
-        for mark in marks {
-            context.fill(mark.path, with: .color(mark.color), style: FillStyle(antialiased: false))
+        let crisp = FillStyle(antialiased: false)
+        for (index, mark) in marks.enumerated() {
+            let color = night && foliage.contains(index) ? moonlight(mark.color) : ink(mark.color)
+            context.fill(mark.path, with: .color(mark.opacity == 1 ? color : color.opacity(mark.opacity)), style: crisp)
+        }
+        for light in fireflies {
+            let center = CGRect(x: light.x.rounded() - 1, y: light.y.rounded() - 1, width: 3, height: 3)
+            var glow = Path(center.insetBy(dx: -4, dy: -2))
+            glow.addRect(center.insetBy(dx: -2, dy: -4))
+            context.fill(glow, with: .color(ink(0xC5EE86).opacity(0.22)), style: crisp)
+            context.fill(Path(center.insetBy(dx: -1, dy: -1)), with: .color(ink(0xD9F481).opacity(0.7)), style: crisp)
+            context.fill(Path(center), with: .color(ink(0xFFFAC6)), style: crisp)
         }
     }
 
@@ -145,7 +192,7 @@ struct BotanicalDrawing {
     }
 
     mutating func fill(_ path: Path, _ color: UInt32, opacity: Double = 1) {
-        marks.append(Mark(path: path, color: opacity == 1 ? ink(color) : ink(color).opacity(opacity)))
+        marks.append(Mark(path: path, color: color, opacity: opacity))
     }
 
     func point(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ t: Double) -> CGPoint {

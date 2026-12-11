@@ -7,13 +7,39 @@ private let curl = PixelStamp([
 extension BotanicalDrawing {
     mutating func fern(_ p: Double) {
         let base = pt(120,198)
-        let fronds: [(CGPoint,CGPoint,Double,Double,UInt32,UInt32)] = [
-            (pt(127,91),pt(170,48),0.14,20,0x44663D,0x789457),
-            (pt(84,104),pt(33,105),0.18,18,0x4E733F,0x8DA953),
-            (pt(112,92),pt(76,31),0.0,25,0x73873B,0xB2C75D),
-            (pt(151,102),pt(201,91),0.09,22,0x597B40,0x97B34E),
-            (pt(98,136),pt(54,146),0.32,17,0x658943,0xB0C45A)
-        ]
+        let fronds: [(CGPoint,CGPoint,Double,Double,UInt32,UInt32)]
+        let curlPalette: [UInt32]
+        switch variant {
+        case .original:
+            fronds = [
+                (pt(127,91),pt(170,48),0.14,20,0x44663D,0x789457),
+                (pt(84,104),pt(33,105),0.18,18,0x4E733F,0x8DA953),
+                (pt(112,92),pt(76,31),0.0,25,0x73873B,0xB2C75D),
+                (pt(151,102),pt(201,91),0.09,22,0x597B40,0x97B34E),
+                (pt(98,136),pt(54,146),0.32,17,0x658943,0xB0C45A)
+            ]
+            curlPalette = [0x4C663C,0x749050,0xA4B85B]
+        case .second:
+            fronds = [
+                (pt(104,75),pt(134,40),0.0,26,0x7A342F,0xC3633C),
+                (pt(71,82),pt(43,76),0.12,22,0xA04E30,0xDC793D),
+                (pt(149,79),pt(197,55),0.18,22,0x954330,0xDE8357),
+                (pt(113,102),pt(89,57),0.23,18,0xA05A35,0xEDA04B),
+                (pt(88,139),pt(40,151),0.31,21,0xB96635,0xE4A15F)
+            ]
+            curlPalette = [0x8B473C,0xC2784A,0xFFD778]
+        case .fourth:
+            fronds = [
+                (pt(119,94),pt(120,23),0.0,23,0x385779,0x85B6DA),
+                (pt(96,94),pt(66,44),0.08,20,0x456A8F,0x83CBE4),
+                (pt(144,94),pt(174,44),0.08,20,0x456A8F,0x83CBE4),
+                (pt(64,113),pt(27,99),0.17,19,0x548BA6,0xA7E4EB),
+                (pt(176,113),pt(213,99),0.17,19,0x548BA6,0xA7E4EB),
+                (pt(86,156),pt(49,153),0.29,16,0x4C7F9A,0xC2F8F8),
+                (pt(154,156),pt(191,153),0.29,16,0x4C7F9A,0xC2F8F8)
+            ]
+            curlPalette = [0x3B698C,0x68A5B4,0xBBF1F1]
+        }
         for (bend,tip,delay,width,dark,lit) in fronds {
             let g = max(0,(p-delay)/(1-delay))
             let reach = min(1,g/0.93)
@@ -50,6 +76,6 @@ extension BotanicalDrawing {
         let young = ease(p,0.44,1), bend = pt(143,151), top = pt(136,112)
         steppedStem(base,bend,top,young)
         stamp(curl, at: point(base,bend,top,young),cell: CGSize(width:2*young,height:2*young),
-              anchor: pt(0.3,1), palette: [0x4C663C,0x749050,0xA4B85B])
+              anchor: pt(0.3,1), palette: curlPalette)
     }
 }

@@ -11,6 +11,30 @@ private let skull = PixelStamp([
 ])
 
 private enum LunarSpecimen {
+    static let amberShell = BotanicalDrawing { stone in
+        let outline = [pt(30,130),pt(46,88),pt(89,56),pt(133,42),pt(181,61),pt(210,104),
+                       pt(198,153),pt(170,180),pt(124,196),pt(75,186),pt(42,163)]
+        stone.pixelPolygon(outline, 0xA94F24)
+        let facets: [UInt32] = [0xFFB34C,0xFFCA63,0xFFEAA5,0xFFAC39,0xEC762A,0xB94820,
+                                0xF2A134,0xC96A29,0xE78021,0xCE6123,0xE58C2D]
+        for i in outline.indices {
+            let first = outline[i], last = outline[(i + 1) % outline.count]
+            stone.pixelPolygon([first, last, pt(126,124)], facets[i])
+        }
+        stone.pixelLine([pt(40,122),pt(51,94),pt(89,62),pt(131,48)], width: 3, 0xFFED92)
+    }
+    static let amber: [UInt32: UInt32] = [
+        0x545675:0x864221, 0xAAA2AE:0xF0AD4F, 0xCAC0BC:0xFFE18A, 0x8B869E:0xC6732C, 0x76768F:0xAD602B,
+        0xC5BBC0:0xFFE7AC, 0x696578:0xD68C2C, 0x49485F:0x8F4422, 0x575468:0xA45320, 0x38394E:0x633317,
+        0x414053:0x6D3C2A, 0x88839A:0xCA7731, 0x7A758D:0xD89042, 0x96909C:0xEDAF52, 0x746371:0x803E21,
+        0xC5AB90:0xF6B452, 0xF9E5B9:0xFFF3B1, 0x856F75:0x935022, 0xB59A85:0xD78339, 0xE7CBA0:0xFFDA85
+    ]
+    static let crystal: [UInt32: UInt32] = [
+        0x545675:0x353862, 0xAAA2AE:0x7D94BD, 0xCAC0BC:0xBDD3F1, 0x8B869E:0x676EAC, 0x76768F:0x4A588F,
+        0xC5BBC0:0xBFDEFA, 0x696578:0x4C5384, 0x49485F:0x2A2D5D, 0x575468:0x3B4177, 0x38394E:0x272346,
+        0x414053:0x2C265F, 0x88839A:0x7573B0, 0x7A758D:0x806FA7, 0x96909C:0x9C9CE2, 0x746371:0x435284,
+        0xC5AB90:0x8ACEEA, 0xF9E5B9:0xD0F7FF, 0x856F75:0x4D659E, 0xB59A85:0x7AA4CB, 0xE7CBA0:0xC7EDFF
+    ]
     static let spine = [pt(150,96),pt(143,101),pt(136,107),pt(127,111),pt(117,112),pt(106,114),
                         pt(95,117),pt(86,123),pt(79,131),pt(76,141),pt(79,151),pt(86,158),
                         pt(97,162),pt(107,161),pt(116,157),pt(122,151),pt(122,145),pt(118,142)]
@@ -75,14 +99,31 @@ private enum LunarSpecimen {
 
 extension BotanicalDrawing {
     mutating func moonDig(_ p: Double) {
+        let minerals: [UInt32: UInt32]
+        switch variant {
+        case .original: minerals = [:]
+        case .second: minerals = LunarSpecimen.amber
+        case .fourth: minerals = LunarSpecimen.crystal
+        }
         let lifted = 0.12 + 0.88 * ease(p, 0, 0.52)
         let transform = CGAffineTransform(translationX: 120, y: 197)
             .scaledBy(x: lifted, y: lifted).translatedBy(x: -120, y: -197)
-        overlay(LunarSpecimen.sand, transform: transform)
+        if variant == .second {
+            let size = ease(p, 0.15, 0.72)
+            if size > 0 {
+                let shell = CGAffineTransform(translationX: 120, y: 197)
+                    .scaledBy(x: size, y: size).translatedBy(x: -120, y: -197)
+                overlay(LunarSpecimen.amberShell, transform: shell)
+            }
+        } else if variant == .fourth {
+            crystalCluster(p)
+        }
+        overlay(LunarSpecimen.sand, transform: transform, palette: minerals)
         let uncovered = max(0, (p - 0.04) / 0.96)
         guard uncovered > 0 else { return }
         if uncovered >= 1 {
-            overlay(LunarSpecimen.excavation, transform: transform)
+            overlay(LunarSpecimen.excavation, transform: transform, palette: minerals)
+            mineralHighlights(p)
             if motion.isMoving { scanSpine() }
             return
         }
@@ -98,7 +139,48 @@ extension BotanicalDrawing {
             let right = ceil((119 + half - grit) / 2) * 2
             if right > left { aperture.addRect(CGRect(x: left, y: Double(row), width: right-left, height: 2)) }
         }
-        overlay(LunarSpecimen.excavation, transform: transform, through: aperture)
+        overlay(LunarSpecimen.excavation, transform: transform, through: aperture, palette: minerals)
+        mineralHighlights(p)
+    }
+
+    private mutating func crystalCluster(_ p: Double) {
+        for (index, pair) in [(pt(65,146), pt(26,95)), (pt(70,130), pt(48,51)),
+                              (pt(110,98), pt(112,22)), (pt(167,121), pt(201,63)),
+                              (pt(173,143), pt(215,116))].enumerated() {
+            let amount = ease(p, 0.32 + Double(index) * 0.07, 0.96)
+            guard amount > 0 else { continue }
+            let base = pair.0
+            let tip = pt(base.x + (pair.1.x - base.x) * amount,
+                         base.y + (pair.1.y - base.y) * amount - motion.pulse * 6)
+            let shoulder = pt(tip.x + (base.x - tip.x) * 0.29, tip.y + (base.y - tip.y) * 0.29)
+            let halfWidth = amount * 12 / max(1, hypot(base.x - tip.x, base.y - tip.y))
+            let dx = (base.y - tip.y) * halfWidth, dy = (base.x - tip.x) * halfWidth
+            let left = pt(shoulder.x - dx, shoulder.y + dy)
+            let right = pt(shoulder.x + dx, shoulder.y - dy)
+            pixelPolygon([base, left, tip, right], 0x495195)
+            pixelPolygon([base, left, tip, shoulder], 0x658CD4)
+            pixelPolygon([left, tip, right, shoulder], night ? 0xDFECFF : 0x98E2F4)
+            pixelLine([tip, shoulder, base], width: 2, 0xC2FAFF)
+        }
+    }
+
+    private mutating func mineralHighlights(_ p: Double) {
+        if variant == .second && p > 0.48 {
+            let facets = ease(p, 0.48, 0.94)
+            let glint = motion.pulse * 8
+            for (x, y, length) in [(77.0, 94.0, 45.0), (109, 74, 28), (174, 116, 52), (161, 153, 31)] {
+                let glass = Path { path in
+                    path.move(to: pt(x + glint, y))
+                    path.addLine(to: pt(x - 0.55 * length + glint, y + length))
+                }.strokedPath(StrokeStyle(lineWidth: 5, lineCap: .square))
+                fill(glass, 0xFFF4AC, opacity: 0.45 * facets)
+            }
+        }
+        if night && p > 0.85 {
+            let glow = ease(p, 0.85, 1)
+            fill(Path(CGRect(x: 152, y: 85, width: 9, height: 9)), 0xADEAFF, opacity: 0.28 * glow)
+            fill(Path(CGRect(x: 155, y: 88, width: 4, height: 4)), 0xE7FFFF, opacity: glow)
+        }
     }
 
     private mutating func scanSpine() {

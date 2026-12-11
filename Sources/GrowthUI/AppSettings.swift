@@ -1,6 +1,26 @@
 import AppKit
 import SwiftUI
 
+enum DesktopLighting: String, CaseIterable, Identifiable {
+    case automatic, day, night
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .automatic: return "随时间"
+        case .day: return "白天"
+        case .night: return "夜晚"
+        }
+    }
+
+    func isNight(at date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Bool {
+        switch self {
+        case .automatic: return !(6..<19).contains(calendar.component(.hour, from: date))
+        case .day: return false
+        case .night: return true
+        }
+    }
+}
+
 @MainActor
 final class NotificationPreferences: ObservableObject {
     private let defaults: UserDefaults
@@ -43,20 +63,25 @@ final class ProgressDisplayPreferences: ObservableObject {
     @Published var showPercent: Bool {
         didSet { defaults.set(showPercent, forKey: Key.showPercent) }
     }
+    @Published var lighting: DesktopLighting {
+        didSet { defaults.set(lighting.rawValue, forKey: "desktopLighting") }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         showBar = defaults.object(forKey: Key.showBar) as? Bool ?? true
         showPercent = defaults.object(forKey: Key.showPercent) as? Bool ?? true
+        lighting = defaults.string(forKey: "desktopLighting").flatMap(DesktopLighting.init(rawValue:)) ?? .automatic
     }
 }
 
 @MainActor
 final class AppSettingsWindow: NSWindow {
-    init(notifications: GardenNotifications, display: ProgressDisplayPreferences, updates: AppUpdates) {
+    init(notifications: GardenNotifications, display: ProgressDisplayPreferences, updates: AppUpdates,
+         model: GardenModel) {
         let settings = AppSettingsView(display: display, notifications: notifications, preferences: notifications.preferences,
-                                       updates: updates)
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 376, height: 520),
+                                       updates: updates, model: model)
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 650),
                    styleMask: [.titled, .closable], backing: .buffered, defer: true)
         title = "设置"
         isReleasedWhenClosed = false
@@ -70,12 +95,28 @@ private struct AppSettingsView: View {
     @ObservedObject var notifications: GardenNotifications
     @ObservedObject var preferences: NotificationPreferences
     @ObservedObject var updates: AppUpdates
+    let model: GardenModel
 
     var body: some View {
         Form {
             Section("桌面显示") {
                 Toggle("显示生长进度条", isOn: $display.showBar)
                 Toggle("显示成熟百分比", isOn: $display.showPercent)
+                // NSSegmentedControl can send its action while Form is updating its rows.
+                Picker("昼夜外观", selection: Binding(get: { display.lighting }, set: { choice in
+                    DispatchQueue.main.async { display.lighting = choice }
+                })) {
+                    ForEach(DesktopLighting.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented)
+                if display.lighting == .automatic {
+                    Text("当地时间 06:00 切换白天，19:00 切换夜晚。").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section("本地存档") {
+                HStack {
+                    Button("导出备份…") { GardenBackupPanel.export(model) }
+                    Button("导入备份…") { GardenBackupPanel.restore(model) }
+                }
             }
             Section("通知提醒") {
                 Toggle("植物成熟", isOn: binding(for: \.plantMaturity))

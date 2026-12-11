@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 public enum Species: String, Codable, CaseIterable, Identifiable {
     case pothos, cactus, sunflower, strawberry, fern, pea, tulip
@@ -92,6 +93,28 @@ public struct Session: Codable, Equatable, Identifiable {
     public let started: Date
     public fileprivate(set) var elapsed: TimeInterval = 0
     public fileprivate(set) var finished: Date?
+    // Local calendar dates at the time of focus survive travel and backup transfers.
+    public private(set) var dailyFocus: [String: TimeInterval]?
+
+    mutating func recordFocus(_ seconds: TimeInterval, ending date: Date, calendar: Calendar = FocusDates.local) {
+        guard seconds.isFinite, seconds > 0 else { return }
+        elapsed += seconds
+        if dailyFocus == nil { dailyFocus = [:] }
+        var cursor = date.addingTimeInterval(-seconds)
+        var remaining = seconds
+        while remaining > 0 {
+            let key = FocusDates.key(for: cursor, calendar: calendar)
+            guard let midnight = calendar.dateInterval(of: .day, for: cursor)?.end,
+                  midnight > cursor, midnight < date else {
+                dailyFocus?[key, default: 0] += remaining
+                break
+            }
+            let amount = min(remaining, midnight.timeIntervalSince(cursor))
+            dailyFocus?[key, default: 0] += amount
+            remaining -= amount
+            cursor = midnight
+        }
+    }
 }
 
 public struct PlantKeepsake: Equatable {
@@ -116,6 +139,18 @@ public struct Garden: Codable, Equatable {
     public fileprivate(set) var unlocked: Set<Species> = [.pothos]
     public fileprivate(set) var collection: Set<Species> = []
     public fileprivate(set) var growth: [Species: TimeInterval] = [:]
+    fileprivate var selectedVariants: [Species: PlantVariant]?
+    fileprivate var displaySpecimens: [DisplaySpecimen]?
+    public var displays: [DisplaySpecimen] { displaySpecimens ?? [] }
+
+    public func canUse(_ variant: PlantVariant, for species: Species) -> Bool {
+        unlocked.contains(species) && growthCount(for: species) >= variant.requiredMaturities
+    }
+
+    public func variant(for species: Species) -> PlantVariant {
+        guard let value = selectedVariants?[species], canUse(value, for: species) else { return .original }
+        return value
+    }
     public fileprivate(set) var active: Session?
     public fileprivate(set) var history: [Session] = []
     // Version 1 saves made before interchangeable pots have no selection.
@@ -138,6 +173,17 @@ public struct Garden: Codable, Equatable {
 
     public func growthCount(for plant: Species) -> Int {
         keepsakeDates?[plant]?.growthCount ?? (collection.contains(plant) ? 1 : 0)
+    }
+
+    fileprivate var hasValidCollectionRecords: Bool {
+        guard Set(displays.map(\.id)).count == displays.count else { return false }
+        for (plant, record) in keepsakeDates ?? [:] {
+            guard collection.contains(plant), (1..<Int.max).contains(growthCount(for: plant)) else { return false }
+            if let baseline = record.growthAtReplanting, !(0...max(0, growth[plant, default: 0])).contains(baseline) {
+                return false
+            }
+        }
+        return true
     }
 
     public func canReplant(_ plant: Species) -> Bool {
@@ -224,8 +270,11 @@ public struct GardenClock {
     }
 
     @discardableResult
-    public mutating func place(_ plant: Species, in planter: Planter) -> Bool {
-        guard canPlace(plant, in: planter) else { return false }
+    public mutating func place(_ plant: Species, in planter: Planter, variant: PlantVariant? = nil) -> Bool {
+        let chosen = variant ?? garden.variant(for: plant)
+        guard canPlace(plant, in: planter), garden.canUse(chosen, for: plant) else { return false }
+        if garden.selectedVariants == nil { garden.selectedVariants = [:] }
+        garden.selectedVariants?[plant] = chosen
         garden.selected = plant
         garden.selectedPlanter = planter
         return true
@@ -239,6 +288,43 @@ public struct GardenClock {
     public mutating func select(_ plant: Species) {
         guard garden.active == nil, garden.unlocked.contains(plant) else { return }
         garden.selected = plant
+    }
+
+    @discardableResult
+    public mutating func addDisplay(_ plant: Species, variant: PlantVariant, in planter: Planter) -> Bool {
+        guard garden.collection.contains(plant), garden.canUse(variant, for: plant), canUse(planter),
+              !garden.displays.contains(where: {
+                  $0.species == plant && $0.variant == variant && $0.planter == planter
+              }) else { return false }
+        if garden.displaySpecimens == nil { garden.displaySpecimens = [] }
+        garden.displaySpecimens?.append(DisplaySpecimen(species: plant, variant: variant, planter: planter))
+        return true
+    }
+
+    public mutating func moveDisplay(_ id: UUID, to origin: CGPoint) {
+        guard origin.x.isFinite, origin.y.isFinite,
+              let index = garden.displays.firstIndex(where: { $0.id == id }) else { return }
+        garden.displaySpecimens?[index].origin = origin
+    }
+
+    public mutating func removeDisplay(_ id: UUID) {
+        garden.displaySpecimens?.removeAll { $0.id == id }
+    }
+
+    @discardableResult
+    public mutating func promoteDisplay(_ id: UUID) -> Bool {
+        guard garden.active == nil, let item = garden.displays.first(where: { $0.id == id }) else { return false }
+        let old = garden.selected
+        let oldVariant = garden.variant(for: old)
+        let oldPot = garden.planter
+        guard place(item.species, in: item.planter, variant: item.variant) else { return false }
+        removeDisplay(id)
+        if garden.progress(of: old) >= 1,
+           old != item.species || oldVariant != item.variant || oldPot != item.planter,
+           addDisplay(old, variant: oldVariant, in: oldPot), let position = item.origin, let newItem = garden.displays.last {
+            moveDisplay(newItem.id, to: position)
+        }
+        return true
     }
 
     public mutating func replant(_ plant: Species) {
@@ -257,7 +343,7 @@ public struct GardenClock {
         let previousFocus = focusSeconds
         let seconds = now - last
         anchor = now
-        garden.active?.elapsed += seconds
+        garden.active?.recordFocus(seconds, ending: date)
         #if DEBUG
         let rate = accelerated ? GrowthConfig.acceleratedRate : 1
         #else
@@ -330,14 +416,46 @@ public struct GardenFile {
 
     public func load() throws -> Garden {
         guard FileManager.default.fileExists(atPath: url.path) else { return Garden() }
-        var garden = try JSONDecoder().decode(Garden.self, from: Data(contentsOf: url))
+        return try Self.decode(Data(contentsOf: url))
+    }
+
+    private static func decode(_ data: Data) throws -> Garden {
+        var garden = try JSONDecoder().decode(Garden.self, from: data)
         guard garden.version == 1 else { throw CocoaError(.fileReadUnknown) }
+        guard garden.hasValidCollectionRecords else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         // A collected plant can acquire a new successor in a later release.
         garden.restoreUnlocks()
         garden.restoreKeepsakeDates()
         // Re-evaluate saved growth when a configured cycle becomes shorter.
         for plant in Species.allCases where garden.unlocked.contains(plant) {
             garden.recordMaturity(of: plant)
+        }
+        return garden
+    }
+
+    /// Read the same JSON as the local store, including legacy saves, before replacing anything.
+    public static func readBackup(_ url: URL) throws -> Garden {
+        let garden = try decode(Data(contentsOf: url))
+        let clock = GardenClock(garden)
+        let sessions = garden.history + [garden.active].compactMap { $0 }
+        if let active = garden.active, active.plant != garden.selected || active.finished != nil {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard garden.unlocked.contains(.pothos), garden.unlocked.contains(garden.selected),
+              garden.collection.isSubset(of: garden.unlocked), clock.canUse(garden.planter),
+              sessions.allSatisfy({ $0.hasValidDailyFocus && garden.unlocked.contains($0.plant) }),
+              Set(sessions.map(\.id)).count == sessions.count, clock.focusSeconds < Double(Int.max),
+              garden.growth.values.allSatisfy({ $0.isFinite && $0 >= 0 }),
+              (garden.selectedVariants ?? [:]).allSatisfy({ garden.canUse($1, for: $0) })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        var combinations = Set<[String]>()
+        for display in garden.displays {
+            guard garden.collection.contains(display.species), garden.canUse(display.variant, for: display.species),
+                  clock.canUse(display.planter),
+                  combinations.insert([display.species.rawValue, display.variant.rawValue, display.planter.rawValue]).inserted
+            else { throw CocoaError(.fileReadCorruptFile) }
         }
         return garden
     }

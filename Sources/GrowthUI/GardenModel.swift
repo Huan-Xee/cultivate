@@ -8,7 +8,7 @@ final class GardenModel: ObservableObject {
     var onMilestones: ([GardenMilestone]) -> Void = { _ in }
     var onTimerStarted: (() -> Void)?
     private let file: GardenFile
-    private let canSave: Bool
+    private var canSave: Bool
     private var timer: Timer?
     private var lastSave: TimeInterval = 0
     private var pendingMilestones: [GardenMilestone] = []
@@ -88,10 +88,54 @@ final class GardenModel: ObservableObject {
         save()
     }
     func selectPlanter(_ planter: Planter) { clock.selectPlanter(planter); save() }
-    func place(_ plant: Species, in planter: Planter) -> Bool {
-        guard canSave, clock.place(plant, in: planter) else { return false }
+    func place(_ plant: Species, in planter: Planter, variant: PlantVariant? = nil) -> Bool {
+        guard canSave, clock.place(plant, in: planter, variant: variant) else { return false }
         save()
         return storageMessage == nil
+    }
+    func addDisplay(_ plant: Species, variant: PlantVariant, in planter: Planter) -> Bool {
+        guard canSave, clock.addDisplay(plant, variant: variant, in: planter) else { return false }
+        save()
+        return storageMessage == nil
+    }
+    func moveDisplay(_ id: UUID, to origin: CGPoint) {
+        guard garden.displays.first(where: { $0.id == id })?.origin != origin else { return }
+        clock.moveDisplay(id, to: origin)
+        save()
+    }
+    func removeDisplay(_ id: UUID) { clock.removeDisplay(id); save() }
+    func promoteDisplay(_ id: UUID) {
+        if clock.promoteDisplay(id) { save() }
+    }
+
+    func exportBackup(to url: URL) throws {
+        guard canSave else { throw CocoaError(.fileReadCorruptFile) }
+        if clock.running { tick() }
+        try GardenFile(url: url).save(garden)
+    }
+
+    /// Preserve an exact, resumable checkpoint even when importing during a running session.
+    func restoreBackup(_ replacement: Garden) throws -> URL? {
+        let archive = file.url.deletingLastPathComponent().appendingPathComponent("Backups")
+            .appendingPathComponent("before-import-" + UUID().uuidString + ".json")
+        let needsArchive = FileManager.default.fileExists(atPath: file.url.path) || garden != Garden()
+        if needsArchive {
+            if canSave {
+                var old = clock
+                old.pause(at: now)
+                try GardenFile(url: archive).save(old.garden)
+            } else {
+                try FileManager.default.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: file.url, to: archive)
+            }
+        }
+        try file.save(replacement)
+        pendingMilestones.removeAll()
+        canSave = true
+        storageMessage = nil
+        clock = GardenClock(replacement)
+        drive()
+        return needsArchive ? archive : nil
     }
     func sleep() { save(clock.sleep(at: now)); drive() }
     func wake() { clock.wake(at: now); drive() }

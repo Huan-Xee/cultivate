@@ -44,11 +44,19 @@ struct GardenNotificationMessage {
     let body: String
 
     // Fold events earned on the same timer tick into one banner, respecting each switch.
-    @MainActor static func make(for events: [GardenMilestone], preferences: NotificationPreferences) -> Self? {
+    @MainActor static func make(for events: [GardenMilestone], preferences: NotificationPreferences,
+                                growthCount: (Species) -> Int = { _ in 0 }) -> Self? {
         let enabled = events.filter { $0.isEnabled(in: preferences) }
         guard let first = enabled.first else { return nil }
         let others = enabled.dropFirst()
-        let body = others.isEmpty ? first.detail : others.map(\.headline).joined(separator: "，") + "。"
+        var details = others.map(\.headline)
+        if case .plantMatured(let plant) = first {
+            let count = growthCount(plant)
+            if let variant = PlantVariant.allCases.first(where: { $0 != .original && $0.requiredMaturities == count }) {
+                details.insert("解锁「\(variant.name(for: plant))」外观和「\(KeepsakeGrade(growthCount: count).name)」闪卡", at: 0)
+            }
+        }
+        let body = details.isEmpty ? first.detail : details.joined(separator: "，") + "。"
         return Self(identifier: "garden." + enabled.map(\.notificationID).joined(separator: "."),
                     title: first.headline, body: body)
     }
@@ -95,6 +103,7 @@ private extension GardenMilestone {
 @MainActor
 final class GardenNotifications: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     let preferences: NotificationPreferences
+    var growthCount: (Species) -> Int = { _ in 0 }
     @Published private(set) var permission: GardenNotificationPermission = .unknown
     private let center: (any GardenNotificationDelivery)?
     private var checkingPermission = false
@@ -167,7 +176,8 @@ final class GardenNotifications: NSObject, ObservableObject, UNUserNotificationC
     }
 
     private func deliver(_ events: [GardenMilestone]) {
-        guard let message = GardenNotificationMessage.make(for: events, preferences: preferences) else { return }
+        guard let message = GardenNotificationMessage.make(for: events, preferences: preferences,
+                                                           growthCount: growthCount) else { return }
         let content = UNMutableNotificationContent()
         content.title = message.title
         content.body = message.body
