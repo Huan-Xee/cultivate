@@ -73,8 +73,10 @@ private extension GardenMilestone {
 
     var headline: String {
         switch self {
+        case .plantMatured(.lastTram): return "盆栽末班车进站了"
+        case .plantMatured(.moonDig): return "月面小龙化石已出土"
         case .plantMatured(let plant): return "\(plant.name)长成了"
-        case .seedUnlocked(let plant): return "\(plant.name)种子已解锁"
+        case .seedUnlocked(let plant): return plant.name + (plant.isDiorama ? "已解锁" : "种子已解锁")
         case .planterUnlocked(let pot): return "\(pot.name)已解锁"
         }
     }
@@ -82,7 +84,8 @@ private extension GardenMilestone {
     var detail: String {
         switch self {
         case .plantMatured: return "已收入「我的植物」，可以继续摆在桌面上。"
-        case .seedUnlocked: return "结束本次计时后，到「我的植物」就能选这颗新种子。"
+        case .seedUnlocked(let plant):
+            return plant.isDiorama ? "结束本次计时后，到「我的植物」开始养这处微景观。" : "结束本次计时后，到「我的植物」就能选这颗新种子。"
         case .planterUnlocked(let pot):
             return "累计专注已满 \(pot.unlockMinutes) 分钟，可以到「我的花盆」换上它。"
         }

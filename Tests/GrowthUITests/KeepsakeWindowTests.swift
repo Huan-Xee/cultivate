@@ -95,6 +95,50 @@ final class KeepsakeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testNewScenesAndFlowersCanBeSelectedAndOpenTheirOwnCards() async throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("Window capture requires macOS 14.4") }
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["GROWTH_WINDOW_TESTS"] == "1", "Requires a Mac desktop")
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let name = "GrowthNewCollection." + UUID().uuidString
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: folder) }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        var fixture = GardenClock()
+        var time = 0.0
+        for species in Species.allCases {
+            fixture.select(species)
+            fixture.start(at: time)
+            time += GrowthConfig.cycle(species)
+            fixture.finish(at: time)
+        }
+        fixture.select(.pothos)
+        try file.save(fixture.garden)
+        let model = GardenModel(file: file)
+        let plant = PlantPanel(model: model, preferences: DesktopPreferences(defaults))
+        defer { plant.shutdown(); model.shutdown() }
+        let shelf = plant.controls
+        for species in [Species.lastTram, .moonDig, .lilyOfTheValley, .nightBloom] {
+            plant.toggleControls()
+            let scroll = try XCTUnwrap(shelf.contentView?.subviews.compactMap { $0 as? NSScrollView }.first)
+            let document = try XCTUnwrap(scroll.documentView)
+            document.scrollToVisible(CGRect(x: 10, y: document.isFlipped ? document.bounds.maxY - 4 : 1, width: 4, height: 3))
+            try await Task.sleep(for: .milliseconds(200))
+            let labels = try await shelf.textLocations(species.name)
+            let tile = try XCTUnwrap(labels.min(by: { $0.y < $1.y }), species.name)
+            try shelf.clickTestPoint(tile)
+            XCTAssertEqual(try file.load().selected, species)
+            let cards = try await shelf.textLocations("纪念卡")
+            let beneath = cards.filter { $0.y < tile.y && abs($0.x - tile.x) < 30 }
+            try shelf.clickTestPoint(XCTUnwrap(beneath.max(by: { $0.y < $1.y })))
+            let card = try XCTUnwrap(plant.keepsakes.window)
+            XCTAssertEqual(card.title, species.name + " · 纪念卡")
+            XCTAssertTrue(card.isVisible)
+            card.performClose(nil)
+        }
+    }
+
+    @MainActor
     func testOpenCardUpdatesWhenSecondSeedMatures() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["GROWTH_WINDOW_TESTS"] == "1", "Requires a Mac desktop")
         NSApplication.shared.setActivationPolicy(.accessory)

@@ -23,10 +23,10 @@ struct BotanicalDrawing {
     private var marks = [Mark]()
     private var foliage = 0..<0
 
-    init(_ species: Species, progress: Double, planter: Planter = .terracotta) {
+    init(_ species: Species, progress: Double, planter: Planter = .terracotta, tramLight: Double = 0) {
         soil(planter)
         let start = marks.count
-        grow(species, progress: progress)
+        grow(species, progress: progress, tramLight: tramLight)
         foliage = start..<marks.count
         body(planter)
     }
@@ -42,9 +42,19 @@ struct BotanicalDrawing {
         body(planter)
     }
 
-    private mutating func grow(_ species: Species, progress: Double) {
+    init(layer: (inout BotanicalDrawing) -> Void) { layer(&self) }
+
+    /// Intersect the artwork itself so uncovered pixels share the desktop hit-test geometry.
+    mutating func overlay(_ layer: BotanicalDrawing, transform: CGAffineTransform, through opening: Path? = nil) {
+        for mark in layer.marks {
+            let path = opening.map { mark.path.intersection($0) } ?? mark.path
+            if !path.isEmpty { marks.append(Mark(path: path.applying(transform), color: mark.color)) }
+        }
+    }
+
+    private mutating func grow(_ species: Species, progress: Double, tramLight: Double = 0) {
         let p = pow(min(1, max(0, progress)), 0.60)
-        seed(p)
+        if !species.isDiorama { seed(p) }
         switch species {
         case .pothos: pothos(p)
         case .cactus: cactus(p)
@@ -53,6 +63,10 @@ struct BotanicalDrawing {
         case .fern: fern(p)
         case .pea: pea(p)
         case .tulip: tulip(p)
+        case .lastTram: lastTram(min(1, max(0, progress)), windowLight: tramLight)
+        case .moonDig: moonDig(min(1, max(0, progress)))
+        case .lilyOfTheValley: lilyOfTheValley(p)
+        case .nightBloom: nightBloom(p)
         }
     }
 
@@ -114,8 +128,8 @@ struct BotanicalDrawing {
         return top >= foliage.upperBound || (top == 0 && foliage.lowerBound > 0)
     }
 
-    mutating func fill(_ path: Path, _ color: UInt32) {
-        marks.append(Mark(path: path, color: ink(color)))
+    mutating func fill(_ path: Path, _ color: UInt32, opacity: Double = 1) {
+        marks.append(Mark(path: path, color: opacity == 1 ? ink(color) : ink(color).opacity(opacity)))
     }
 
     func point(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ t: Double) -> CGPoint {

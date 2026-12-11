@@ -122,7 +122,7 @@ public final class GrowthDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         updateAction.title = updates.availableVersion.map { "更新到 v" + $0 + "…" } ?? "检查更新…"
         updateAction.isEnabled = updates.isAvailable && !updates.isChecking
         keepsakeEntry.isEnabled = !garden.collection.isEmpty
-        replantAction.title = "再种一盆" + garden.selected.name
+        replantAction.title = (garden.selected.isDiorama ? "再养一景 · " : "再种一盆") + garden.selected.name
         replantAction.isHidden = garden.progress(of: garden.selected) < 1
         replantAction.isEnabled = garden.canReplant(garden.selected)
         for (species, item) in keepsakeItems { item.isHidden = !garden.collection.contains(species) }

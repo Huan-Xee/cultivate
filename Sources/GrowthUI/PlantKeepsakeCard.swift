@@ -72,8 +72,8 @@ struct PlantKeepsakeCard: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 193)
             HStack(spacing: 10) {
-                dateField("首次种植", date: keepsake.firstPlantedAt)
-                dateField("首次成熟", date: keepsake.maturedAt)
+                dateField(keepsake.species.isDiorama ? "首次开始" : "首次种植", date: keepsake.firstPlantedAt)
+                dateField(keepsake.species.isDiorama ? "首次养成" : "首次成熟", date: keepsake.maturedAt)
             }
             .padding(.vertical, 12)
             Rectangle().fill(detail.opacity(0.27)).frame(height: 1)

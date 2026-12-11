@@ -228,9 +228,56 @@ final class WindowTests: XCTestCase {
                 }
                 XCTAssertEqual(frame.colorAt(x: 120, y: 230), frames[0].colorAt(x: 120, y: 230))
             }
-            let areas = frames.map(count)
-            XCTAssertTrue(zip(areas, areas.dropFirst()).allSatisfy { $0 < $1 }, "\(plant): \(areas)")
+            if plant.isDiorama {
+                // Excavating stone changes its interior; a train can move in front of a building.
+                // Compare the picture itself for these two scenes, including neighboring progress values.
+                let images = try frames.map { try XCTUnwrap($0.representation(using: .png, properties: [:])) }
+                XCTAssertTrue(zip(images, images.dropFirst()).allSatisfy { $0 != $1 }, plant.name)
+                XCTAssertEqual(images[1], try raster(plant, 0.10).representation(using: .png, properties: [:]))
+            } else {
+                let areas = frames.map(count)
+                XCTAssertTrue(zip(areas, areas.dropFirst()).allSatisfy { $0 < $1 }, "\(plant): \(areas)")
+            }
         }
+    }
+
+    @MainActor
+    func testCompletedTrainLightsItsWindowsAgainOnResume() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["GROWTH_WINDOW_TESTS"] == "1", "Requires a Mac desktop")
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Light pulse is disabled")
+        let name = "GrowthTramWindow." + UUID().uuidString
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: folder) }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        var fixture = GardenClock()
+        var time = 0.0
+        for species in Species.allCases {
+            fixture.select(species)
+            fixture.start(at: time)
+            time += GrowthConfig.cycle(species)
+            fixture.finish(at: time)
+            if species == .lastTram { break }
+        }
+        try file.save(fixture.garden)
+        let model = GardenModel(file: file)
+        let plant = PlantPanel(model: model, preferences: DesktopPreferences(defaults))
+        defer { plant.shutdown(); model.shutdown() }
+        let canvas = try XCTUnwrap(plant.surface.subviews.compactMap { $0 as? NSHostingView<PlantCanvas> }.first)
+        func picture() throws -> Data {
+            let view = canvas.rootView.frame(width: 240, height: 264)
+            let raster = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: view).cgImage))
+            return try XCTUnwrap(raster.representation(using: .png, properties: [:]))
+        }
+        let resting = try picture()
+        model.primary()
+        XCTAssertNotEqual(try picture(), resting)
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(try picture(), resting)
+        model.primary()
+        model.primary()
+        XCTAssertNotEqual(try picture(), resting)
+        XCTAssertEqual(model.garden.growthCount(for: .lastTram), 1)
     }
 
     @MainActor

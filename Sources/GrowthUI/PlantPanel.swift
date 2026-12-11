@@ -158,6 +158,9 @@ final class PlantPanel: NSObject, NSWindowDelegate {
     private var drawnSpecies: Species
     private var drawnProgress: Double
     private var drawnPlanter: Planter
+    private var wasRunning = false
+    private var tramLightStart: TimeInterval?
+    private var drawnLight = 0.0
 
     init(model: GardenModel, preferences: DesktopPreferences) {
         let scale = preferences.scaleSettings
@@ -192,7 +195,7 @@ final class PlantPanel: NSObject, NSWindowDelegate {
             self.preferences.origin = self.panel.frame.origin
             self.refreshHitTesting()
         }
-        subscription = model.$clock.sink { [weak self] clock in self?.updateDrawing(clock.garden) }
+        subscription = model.$clock.sink { [weak self] clock in self?.updateDrawing(clock) }
         scaleSubscription = scale.$percent.dropFirst().sink { [weak self] percent in self?.resize(to: percent) }
         if preferences.visible { show() }
     }
@@ -238,14 +241,25 @@ final class PlantPanel: NSObject, NSWindowDelegate {
         synchronizeHover()
     }
 
-    private func updateDrawing(_ garden: Garden) {
+    private func updateDrawing(_ clock: GardenClock) {
+        let garden = clock.garden
         let progress = garden.progress(of: garden.selected)
         let changedPot = drawnPlanter != garden.planter
-        guard progress != drawnProgress || drawnSpecies != garden.selected || changedPot else { return }
+        if garden.selected == .lastTram, progress == 1, let elapsed = garden.active?.elapsed,
+           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if clock.running && !wasRunning { tramLightStart = elapsed }
+            if let start = tramLightStart, elapsed - start >= 1.6 { tramLightStart = nil }
+        } else {
+            tramLightStart = nil
+        }
+        wasRunning = clock.running
+        let light = tramLightStart.map { 1 - ease((garden.active?.elapsed ?? 0) - $0, 0.2, 1.6) } ?? 0
+        guard progress != drawnProgress || drawnSpecies != garden.selected || changedPot || light != drawnLight else { return }
+        drawnLight = light
         drawnProgress = progress
         drawnSpecies = garden.selected
         drawnPlanter = garden.planter
-        surface.update(BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter),
+        surface.update(BotanicalDrawing(drawnSpecies, progress: drawnProgress, planter: drawnPlanter, tramLight: light),
                        progress: drawnProgress)
         if changedPot {
             controls.reposition()

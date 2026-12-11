@@ -27,12 +27,13 @@ struct ControlsView: View {
                 Text(current.name).font(.system(size: 24, weight: .medium, design: .serif))
                 Spacer()
                 if progress >= 1 {
-                    Button("再种一盆", action: model.replant)
+                    Button(current.isDiorama ? "再养一景" : "再种一盆", action: model.replant)
                         .controlSize(.small)
                         .disabled(!garden.canReplant(current))
-                        .help(garden.active == nil ? "从一颗新的" + current.name + "种子开始" : "结束本次计时后可再种一盆")
+                        .help(garden.active == nil ? "从头养成" + current.name : "请先结束本次计时")
                 } else {
-                    Text(progress == 0 ? "种子" : "生长中").font(.callout).foregroundStyle(accent)
+                    Text(current.isDiorama ? (progress == 0 ? "起点" : "养成中") : (progress == 0 ? "种子" : "生长中"))
+                        .font(.callout).foregroundStyle(accent)
                 }
             }
             VStack(spacing: 6) {

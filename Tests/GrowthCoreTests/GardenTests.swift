@@ -37,7 +37,7 @@ final class GardenTests: XCTestCase {
     func testSequentialMaturityAndBinding() {
         var clock = GardenClock()
         var t = 0.0
-        XCTAssertEqual(Species.allCases.map(GrowthConfig.cycle), [3600, 7200, 10800, 5400, 5400, 7200, 3600])
+        XCTAssertEqual(Species.allCases.map(GrowthConfig.cycle), [3600, 7200, 10800, 5400, 5400, 7200, 3600, 5400, 7200, 4500, 9000])
         for species in Species.allCases {
             clock.select(species)
             XCTAssertEqual(clock.garden.progress(of: species), 0)
@@ -84,6 +84,37 @@ final class GardenTests: XCTestCase {
         XCTAssertEqual(garden.growth[.sunflower], 10801)
         try file.save(garden)
         XCTAssertEqual(try file.load(), garden)
+    }
+
+    func testTulipSaveUnlocksFirstDioramaAndPreservesAnExcavationCheckpoint() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = GardenFile(url: folder.appendingPathComponent("garden.json"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let oldSave = #"{"version":1,"selected":"tulip","selectedPlanter":"porcelain","unlocked":["pothos","cactus","sunflower","strawberry","fern","pea","tulip"],"collection":["pothos","cactus","sunflower","strawberry","fern","pea","tulip"],"growth":["tulip",3601],"history":[]}"#
+        try Data(oldSave.utf8).write(to: file.url)
+        var clock = GardenClock(try file.load())
+        XCTAssertEqual(clock.garden.selected, .tulip)
+        XCTAssertEqual(clock.garden.planter, .porcelain)
+        XCTAssertEqual(clock.garden.unlocked.subtracting(clock.garden.collection), [.lastTram])
+        clock.select(.lastTram)
+        clock.start(at: 0)
+        clock.finish(at: GrowthConfig.cycle(.lastTram))
+        XCTAssertEqual(clock.garden.growthCount(for: .lastTram), 1)
+        clock.select(.moonDig)
+        clock.start(at: 6000)
+        clock.pause(at: 7800)
+        try file.save(clock.garden)
+        var resumed = GardenClock(try file.load())
+        XCTAssertFalse(resumed.running)
+        XCTAssertEqual(resumed.garden.progress(of: .moonDig), 0.25)
+        XCTAssertFalse(resumed.garden.unlocked.contains(.lilyOfTheValley))
+        resumed.resume(at: 100_000)
+        resumed.finish(at: 105_400)
+        XCTAssertEqual(resumed.garden.growthCount(for: .moonDig), 1)
+        XCTAssertEqual(resumed.garden.active, nil)
+        XCTAssertTrue(resumed.garden.unlocked.contains(.lilyOfTheValley))
+        XCTAssertEqual(resumed.garden.progress(of: .lilyOfTheValley), 0)
     }
 
     func testLoadRecognizesMaturityUnderShorterCycle() throws {

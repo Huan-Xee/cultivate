@@ -2,6 +2,7 @@ import Foundation
 
 public enum Species: String, Codable, CaseIterable, Identifiable {
     case pothos, cactus, sunflower, strawberry, fern, pea, tulip
+    case lastTram, moonDig, lilyOfTheValley, nightBloom
     public var id: Self { self }
     public var name: String {
         switch self {
@@ -12,8 +13,14 @@ public enum Species: String, Codable, CaseIterable, Identifiable {
         case .fern: return "蕨类"
         case .pea: return "豌豆"
         case .tulip: return "郁金香"
+        case .lastTram: return "盆栽末班车"
+        case .moonDig: return "月面考古盆"
+        case .lilyOfTheValley: return "铃兰"
+        case .nightBloom: return "昙花"
         }
     }
+    public var isDiorama: Bool { self == .lastTram || self == .moonDig }
+
     public var successor: Self? {
         Self.allCases.drop { $0 != self }.dropFirst().first
     }
@@ -67,6 +74,10 @@ public enum GrowthConfig {
         case .strawberry, .fern: return 90 * 60
         case .pea: return 120 * 60
         case .tulip: return 60 * 60
+        case .lastTram: return 90 * 60
+        case .moonDig: return 120 * 60
+        case .lilyOfTheValley: return 75 * 60
+        case .nightBloom: return 150 * 60
         }
     }
     public static let checkpointInterval: TimeInterval = 5
